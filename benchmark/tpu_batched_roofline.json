@@ -1,0 +1,71 @@
+{
+  "cl_gamma_lin": {
+    "1": {
+      "flops_per_cosmo": 225169056.0,
+      "bytes_per_cosmo": 222673664.0,
+      "trans_per_cosmo": 325998.0,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 1.0112064981335198
+    },
+    "16": {
+      "flops_per_cosmo": 224806256.0,
+      "bytes_per_cosmo": 131685504.0,
+      "trans_per_cosmo": 250054.0,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 1.707145047643209
+    },
+    "128": {
+      "flops_per_cosmo": 224790784.0,
+      "bytes_per_cosmo": 124166512.0,
+      "trans_per_cosmo": 245938.0,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 1.8103978309385063
+    }
+  },
+  "cl_gamma_hm": {
+    "1": {
+      "flops_per_cosmo": 651782080.0,
+      "bytes_per_cosmo": 346206400.0,
+      "trans_per_cosmo": 5382166.0,
+      "optimal_ms_per_cosmo": 0.2113941009156406,
+      "arith_intensity_flop_per_byte": 1.8826401822727714
+    },
+    "16": {
+      "flops_per_cosmo": 650182144.0,
+      "bytes_per_cosmo": 209060352.0,
+      "trans_per_cosmo": 5111618.0,
+      "optimal_ms_per_cosmo": 0.1276317925658077,
+      "arith_intensity_flop_per_byte": 3.1100212822754645
+    },
+    "128": {
+      "flops_per_cosmo": 650159936.0,
+      "bytes_per_cosmo": 190049776.0,
+      "trans_per_cosmo": 5100230.5,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 3.420998170500343
+    }
+  },
+  "cl_yy_hm": {
+    "1": {
+      "flops_per_cosmo": 451329216.0,
+      "bytes_per_cosmo": 343092384.0,
+      "trans_per_cosmo": 1221122.0,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 1.3154743067686399
+    },
+    "16": {
+      "flops_per_cosmo": 449680864.0,
+      "bytes_per_cosmo": 273796256.0,
+      "trans_per_cosmo": 1028242.0,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 1.6423923050284515
+    },
+    "128": {
+      "flops_per_cosmo": 450163424.0,
+      "bytes_per_cosmo": 212953888.0,
+      "trans_per_cosmo": 1018917.75,
+      "optimal_ms_per_cosmo": null,
+      "arith_intensity_flop_per_byte": 2.113900939906765
+    }
+  }
+}

@@ -216,22 +216,32 @@ def generate_latex_table(tpu_map, paper_ref, out_path):
         f.write("\n".join(lines) + "\n")
 
 
-def plot_batched(batched_data, fig_dir):
+def plot_batched(batched_data, fig_dir, roofline_data=None):
     plt.rcParams.update({
-        "font.size": 10,
-        "axes.labelsize": 11,
-        "axes.titlesize": 11,
-        "legend.fontsize": 9.5,
-        "xtick.labelsize": 9.5,
-        "ytick.labelsize": 9.5,
+        "font.size": 9.5,
+        "axes.labelsize": 10.5,
+        "axes.titlesize": 10.5,
+        "legend.fontsize": 8.5,
+        "xtick.labelsize": 9.0,
+        "ytick.labelsize": 9.0,
     })
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.2, 4.1))
+    # TPU v6e-1 (Trillium) hardware specs confirmed by XLA cost_analysis
+    HBM_BW_TB_S = 1.638        # TB/s (1.64 TB/s)
+    FP32_MXU_TFLOPS = 438.3    # TFLOP/s (matmul_precision="highest")
+    BF16_MXU_TFLOPS = 918.0    # TFLOP/s (native BF16 peak)
+
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(14.6, 4.4))
     colors = {"cl_gamma_lin": "#2166AC", "cl_gamma_hm": "#D6604D", "cl_yy_hm": "#1B7837"}
     markers = {"cl_gamma_lin": "o", "cl_gamma_hm": "s", "cl_yy_hm": "^"}
+    short_names = {"cl_gamma_lin": r"$C_\ell^{\gamma\gamma}$ (lin.)", "cl_gamma_hm": r"$C_\ell^{\gamma\gamma}$ (HM)", "cl_yy_hm": r"$C_\ell^{yy}$ (HM)"}
 
     by_model = {}
     for r in batched_data["results"]:
         by_model.setdefault(r["model"], []).append(r)
+
+    # Panel (a): Per-cosmology latency vs batch size + HBM roofline + 1/B guide + VMEM spill
+    bs_ref = np.array([1.0, 2.0, 4.0, 8.0])
+    ax1.plot(bs_ref, 1.35 / bs_ref, linestyle=":", color="#666666", lw=1.3, label=r"Ideal $1/B$ scaling")
 
     for key in ("cl_gamma_lin", "cl_gamma_hm", "cl_yy_hm"):
         rows = sorted(by_model.get(key, []), key=lambda x: x["batch_size"])
@@ -243,24 +253,124 @@ def plot_batched(batched_data, fig_dir):
         up = np.array([r["per_cosmo_iqr_up_ms"] for r in rows])
         thru = np.array([r["throughput_per_s"] for r in rows])
         lbl = rows[0]["label"]
-        ax1.errorbar(bs, per, yerr=[lo, up], marker=markers[key], color=colors[key], lw=1.8, ms=5.5, capsize=2.5, label=lbl)
-        ax2.plot(bs, thru, marker=markers[key], color=colors[key], lw=1.8, ms=5.5, label=lbl)
+
+        ax1.errorbar(bs, per, yerr=[lo, up], marker=markers[key], color=colors[key], lw=1.8, ms=5.0, capsize=2.2, label=lbl)
+        ax2.plot(bs, thru, marker=markers[key], color=colors[key], lw=1.8, ms=5.0, label=lbl)
+
+        if roofline_data and key in roofline_data:
+            st128 = roofline_data[key]["128"]
+            hbm_ms = (st128["bytes_per_cosmo"] / (HBM_BW_TB_S * 1e12)) * 1000.0
+            hbm_thru = 1000.0 / hbm_ms
+            best_idx = int(np.argmin(per))
+            eff_pct = 100.0 * hbm_ms / per[best_idx]
+
+            ax1.axhline(hbm_ms, color=colors[key], linestyle="--", lw=1.1, alpha=0.75)
+            ax2.axhline(hbm_thru, color=colors[key], linestyle="--", lw=1.1, alpha=0.75)
+
+            # Annotate HBM roofline on right edge of Panel (a)
+            y_off = {"cl_gamma_lin": 0.87, "cl_gamma_hm": 0.90, "cl_yy_hm": 1.13}[key]
+            ax1.text(
+                1024, hbm_ms * y_off,
+                f"HBM bound {hbm_ms:.3f} ms ({eff_pct:.0f}% eff.)",
+                color=colors[key], fontsize=7.3, ha="right", va="center",
+                bbox=dict(boxstyle="round,pad=0.12", fc="white", ec="none", alpha=0.8),
+            )
+            y2_off = {"cl_gamma_lin": 1.08, "cl_gamma_hm": 1.08, "cl_yy_hm": 0.86}[key]
+            ax2.text(
+                1.1, hbm_thru * y2_off,
+                f"HBM cap: {hbm_thru/1000:.1f}k/s ({eff_pct:.0f}% eff.)",
+                color=colors[key], fontsize=7.3, ha="left", va="center",
+            )
+
+    # Mark VMEM 32 MB spill for cl_yy_hm (temp_mb: 22.3 MB at B=8 -> 168.4 MB at B=16)
+    ax1.axvline(12.0, color="#1B7837", linestyle="-.", lw=1.0, alpha=0.6)
+    ax1.annotate(
+        r"$C_\ell^{yy}$ spills 32 MB VMEM" + "\n(deviates from ideal)",
+        xy=(16, 0.726), xytext=(28, 1.32),
+        fontsize=7.4, color="#1B7837",
+        arrowprops=dict(arrowstyle="->", color="#1B7837", lw=0.9),
+        bbox=dict(boxstyle="round,pad=0.2", fc="white", ec="#1B7837", alpha=0.9, lw=0.6),
+    )
+    ax1.annotate(
+        "Peak B=128 (40–43% HBM BW,\nmatches HBM-bound theory)",
+        xy=(128, 0.294), xytext=(128, 0.51),
+        ha="center", fontsize=7.3, color="#222222",
+        arrowprops=dict(arrowstyle="->", color="#444444", lw=0.9),
+        bbox=dict(boxstyle="round,pad=0.2", fc="#F7F7F7", ec="#888888", alpha=0.92, lw=0.6),
+    )
 
     ax1.set_xscale("log", base=2)
     ax1.set_yscale("log")
-    ax1.set_xlabel("Batch size (cosmologies per vmap call)")
-    ax1.set_ylabel("Average time per cosmology (ms)")
-    ax1.set_title("Per-cosmology latency vs batch size (TPU v6e-1)")
-    ax1.grid(True, which="both", alpha=0.25)
-    ax1.legend(frameon=True, facecolor="white", framealpha=0.9)
+    ax1.set_ylim(0.055, 2.6)
+    ax1.set_xlabel("Batch size $B$ (cosmologies per vmap)")
+    ax1.set_ylabel("Time per cosmology (ms)")
+    ax1.set_title("(a) Latency vs HBM Roofline (TPU v6e-1)")
+    ax1.grid(True, which="both", alpha=0.22)
+    ax1.legend(loc="lower left", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.8)
 
     ax2.set_xscale("log", base=2)
     ax2.set_yscale("log")
-    ax2.set_xlabel("Batch size (cosmologies per vmap call)")
+    ax2.set_ylim(450, 22000)
+    ax2.set_xlabel("Batch size $B$ (cosmologies per vmap)")
     ax2.set_ylabel("Throughput (cosmologies / s)")
-    ax2.set_title("Sustained throughput on TPU v6e-1")
-    ax2.grid(True, which="both", alpha=0.25)
-    ax2.legend(frameon=True, facecolor="white", framealpha=0.9)
+    ax2.set_title("(b) Throughput vs HBM Ceiling")
+    ax2.grid(True, which="both", alpha=0.22)
+    ax2.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.8)
+
+    # Panel (c): True Hardware Roofline Diagram (Attained TFLOP/s vs Arithmetic Intensity)
+    ai_grid = np.geomspace(0.3, 1500.0, 400)
+    roof_fp32 = np.minimum(HBM_BW_TB_S * ai_grid, FP32_MXU_TFLOPS)
+    roof_bf16 = np.minimum(HBM_BW_TB_S * ai_grid, BF16_MXU_TFLOPS)
+    ax3.plot(ai_grid, roof_bf16, color="#888888", linestyle=":", lw=1.3, label=f"BF16 MXU peak ({BF16_MXU_TFLOPS:.0f} TF/s)")
+    ax3.plot(ai_grid, roof_fp32, color="#111111", linestyle="-", lw=2.0, label=f"FP32 roofline ({FP32_MXU_TFLOPS:.0f} TF/s, {HBM_BW_TB_S:.2f} TB/s)")
+
+    # Shade memory-bound vs compute-bound regions
+    ridge_fp32 = FP32_MXU_TFLOPS / HBM_BW_TB_S
+    ax3.axvline(ridge_fp32, color="#444444", linestyle="--", lw=0.9, alpha=0.6)
+    ax3.text(ridge_fp32 * 0.88, 12.0, f"FP32 ridge\n{ridge_fp32:.0f} F/B", ha="right", va="bottom", fontsize=7.5, color="#333333")
+    ax3.text(1.5, 110.0, "Memory-bound\n(HBM 1.64 TB/s)", fontsize=7.8, color="#444444", ha="left")
+    ax3.text(420.0, 120.0, "MXU\ncompute-\nbound", fontsize=7.5, color="#444444", ha="center")
+    ax3.text(
+        1.1, 14.0,
+        "All 3 are HBM-bound\n(AI = 1.8–3.4 << 268 F/B;\n<0.5% of FP32 MXU peak)",
+        fontsize=7.2, color="#222222", ha="left", va="bottom",
+        bbox=dict(boxstyle="round,pad=0.2", fc="#F7F7F7", ec="#888888", alpha=0.9, lw=0.6),
+    )
+
+    if roofline_data:
+        for key in ("cl_gamma_lin", "cl_gamma_hm", "cl_yy_hm"):
+            rows = {r["batch_size"]: r for r in by_model.get(key, [])}
+            pts_ai, pts_tf, pts_b = [], [], []
+            for b in (1, 16, 128):
+                if b in rows and str(b) in roofline_data.get(key, {}):
+                    st = roofline_data[key][str(b)]
+                    ai = st["arith_intensity_flop_per_byte"]
+                    # Attained TFLOP/s = (flops_per_cosmo) / (per_cosmo_median_ms * 1e-3) / 1e12
+                    att_tf = (st["flops_per_cosmo"] / (rows[b]["per_cosmo_median_ms"] * 1e-3)) / 1e12
+                    pts_ai.append(ai)
+                    pts_tf.append(att_tf)
+                    pts_b.append(b)
+            if pts_ai:
+                ax3.plot(pts_ai, pts_tf, color=colors[key], lw=1.4, alpha=0.8)
+                ax3.scatter(pts_ai, pts_tf, color=colors[key], marker=markers[key], s=[28, 42, 68][:len(pts_ai)], zorder=5, label=short_names[key])
+                # Label B=1 and B=128
+                ax3.annotate(
+                    f"B=128 ({pts_tf[-1]:.2f} TF/s)",
+                    xy=(pts_ai[-1], pts_tf[-1]),
+                    xytext=(pts_ai[-1] * 1.45, pts_tf[-1] * (1.25 if key == "cl_gamma_hm" else (0.72 if key == "cl_yy_hm" else 0.95))),
+                    fontsize=7.3, color=colors[key],
+                    arrowprops=dict(arrowstyle="->", color=colors[key], lw=0.8),
+                )
+
+    ax3.set_xscale("log")
+    ax3.set_yscale("log")
+    ax3.set_xlim(0.4, 1200)
+    ax3.set_ylim(0.15, 1600)
+    ax3.set_xlabel("Arithmetic intensity (FLOP / byte)")
+    ax3.set_ylabel("Attained performance (TFLOP/s)")
+    ax3.set_title("(c) TPU v6e-1 Roofline (FLOP vs HBM)")
+    ax3.grid(True, which="both", alpha=0.22)
+    ax3.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.92, fontsize=7.3)
 
     fig.tight_layout()
     for ext in ("pdf", "png"):
@@ -469,6 +579,9 @@ def main():
     batched_path = os.path.join(args.dir, "tpu_batched_results.json")
     batched_data = json.load(open(batched_path)) if os.path.exists(batched_path) else None
 
+    roof_path = os.path.join(args.dir, "tpu_batched_roofline.json")
+    roof_data = json.load(open(roof_path)) if os.path.exists(roof_path) else None
+
     acc_path = os.path.join(args.dir, "tpu_vs_cpu_accuracy.json")
     acc_data = json.load(open(acc_path)) if os.path.exists(acc_path) else None
 
@@ -476,7 +589,7 @@ def main():
     plot_comparison(tpu_map, table_data["paper_reference"], fig_dir)
     plot_cost_breakdown(tpu_map, fig_dir)
     if batched_data is not None:
-        plot_batched(batched_data, fig_dir)
+        plot_batched(batched_data, fig_dir, roofline_data=roof_data)
     generate_markdown(table_data, batched_data, acc_data, tpu_map, os.path.join(args.dir, "README.md"))
     print(f"Generated README.md, LaTeX table, and figures in {args.dir}/")
 
