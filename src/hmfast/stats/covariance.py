@@ -11,7 +11,8 @@ import mcfit
 import numpy as np
 
 from hmfast.halos.profiles.hod import GalaxyHODProfile
-from hmfast.utils import log_interp1d_extrap, pairwise_sum
+from hmfast.halos.profiles.profiles_2pt import _fourier_1h_2h_shared
+from hmfast.utils import log_interp1d_extrap, pairwise_sum, _interp_uniform_2d
 
 from . import projected_cl as _cl
 from .pk import Pk as _Pk
@@ -153,6 +154,58 @@ def _dPk_response(halo_model, k, z, profile1, profile2=None, include_1h=True, in
     return jnp.squeeze(response)
 
 
+def _dPk_response_2d_k(halo_model, k_2d, z_arr, profile1, profile2=None, *, include_1h=True, include_2h=True,
+                       needs_counterterm1=None, needs_counterterm2=None):
+    """Vectorized ``_dPk_response`` on per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_z)."""
+    hm = halo_model
+    profile2 = profile2 if profile2 is not None else profile1
+    if needs_counterterm1 is None:
+        needs_counterterm1 = isinstance(profile1, GalaxyHODProfile)
+    if needs_counterterm2 is None:
+        needs_counterterm2 = isinstance(profile2, GalaxyHODProfile)
+    nz = len(z_arr)
+    need_ct = needs_counterterm1 or needs_counterterm2
+
+    m_u, w0, w1, _, c0, c1, _ = hm._mass_grid_weights(z_arr, need_b1=True)
+    u12, u1, u2 = _fourier_1h_2h_shared(
+        hm, profile1, profile2, k_2d, m_u, z_arr, is_2d_k=True, need_1h=(need_ct and include_1h), need_2h=True
+    )
+
+    def contract(u_arr, w, c_min):
+        val = jnp.sum(u_arr[:, 1:, :] * w[None, :, :], axis=1)
+        return val + c_min[None, :] * u_arr[:, 0, :] if hm.hm_consistency else val
+
+    i11_u = contract(u1, w1, c1)
+    i11_v = i11_u if u2 is u1 else contract(u2, w1, c1)
+    i12_uv = contract(u1 * u2, w1, c1) if include_1h else 0.0
+
+    if include_2h:
+        pk_lin = hm.cosmology._pk_2d_k(k_2d, z_arr, linear=True)
+        k_fine = np.geomspace(*hm.cosmology.k_range, hm.cosmology.n_k)
+        pk_fine = jnp.reshape(hm.cosmology.pk(k_fine, z_arr, linear=True), (len(k_fine), nz))
+        lk0 = float(np.log(k_fine[0]))
+        dlk = float(np.log(k_fine[-1] / k_fine[0]) / (len(k_fine) - 1))
+        dlnp_fine = jnp.gradient(jnp.log(pk_fine), dlk, axis=0)
+        dlnp_dlnk = _interp_uniform_2d(
+            jnp.log(k_2d), lk0, dlk, dlnp_fine,
+            extrap=False, x_last=float(np.log(k_fine[-1])), left=dlnp_fine[0][None, :], right=dlnp_fine[-1][None, :],
+        )
+        pk_2h = pk_lin * i11_u * i11_v
+        response = (47.0 / 21.0 - dlnp_dlnk / 3.0) * pk_2h + i12_uv
+    else:
+        pk_2h = 0.0
+        response = i12_uv
+
+    if need_ct:
+        i02_uv = contract(u12, w0, c0) if include_1h else 0.0
+        P_uv = pk_2h + i02_uv
+        b_u = i11_u if needs_counterterm1 else 0.0
+        b_v = i11_v if needs_counterterm2 else 0.0
+        response = response - (b_u + b_v) * P_uv
+
+    return response
+
+
 # ------------------------------------------------------------------
 # Gaussian angular power spectrum covariance
 # ------------------------------------------------------------------
@@ -271,26 +324,23 @@ def cov_cng(tk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
         (_pair_pk(hm, tracer1, tracer2), _pair_pk(hm, tracer3, tracer4)), n_z,
     )
 
-    def get_cov_slice(z_i, kernel12, kernel34):
-        chi = hm.cosmology.angular_diameter_distance(z_i) * (1.0 + z_i)
-        k1 = (l1 + 0.5) / chi
-        k2 = (l2 + 0.5) / chi
-
-        # Respects tk.include_1h/2h/3h/4h, so a partial Tk sources a partial covariance.
-        T = jnp.reshape(
-            tk.tk_tot(hm, k1, k2, z_i, tracer1.profile, tracer2.profile, tracer3.profile, tracer4.profile),
-            (l1.size, l2.size),
-        )
-
-        # chi**8 and the four kernels sit many decades apart. Form the product in
-        # log space so float32 does not flush it to zero before the line-of-sight sum.
-        volume = jnp.squeeze(hm.cosmology.comoving_volume_element(z_i))
-        return _log_product(
-            (T, kernel12[:, None], kernel34[None, :], volume),
-            extra_log=-8.0 * jnp.log(chi),
-        )
-
-    signs, logs = jax.vmap(get_cov_slice)(z, kernels12, kernels34)  # (Nz, N_l1, N_l2)
+    chi = hm.cosmology.angular_diameter_distance(z) * (1.0 + z)
+    k1_2d = (l1[:, None] + 0.5) / chi[None, :]
+    k2_2d = (l2[:, None] + 0.5) / chi[None, :]
+    T = jnp.moveaxis(
+        tk._tk_tot_2d_k(
+            hm, k1_2d, k2_2d, z, tracer1.profile, tracer2.profile, tracer3.profile, tracer4.profile,
+            l1=l1, l2=l2, chi=chi,
+        ),
+        -1, 0,
+    )  # (Nz, N_l1, N_l2)
+    volume = jnp.atleast_1d(hm.cosmology.comoving_volume_element(z))
+    # chi**8 and the four kernels sit many decades apart. Form the product in
+    # log space so float32 does not flush it to zero before the line-of-sight sum.
+    signs, logs = _log_product(
+        (T, kernels12[:, :, None], kernels34[:, None, :], volume[:, None, None]),
+        extra_log=-8.0 * jnp.log(chi)[:, None, None],
+    )
     cov = _sum_from_logs(signs, logs, z_gl_w[:, None, None]) / (4.0 * jnp.pi * f_sky)
 
     return jnp.squeeze(cov)
@@ -440,6 +490,7 @@ def cov_ssc(pk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
         dimensions get squeezed before return.
     """
     hm = halo_model
+    same_l = l1 is l2
     l1, l2 = jnp.atleast_1d(l1), jnp.atleast_1d(l2)
     tracer2 = tracer2 if tracer2 is not None else tracer1
     tracer3 = tracer3 if tracer3 is not None else tracer1
@@ -454,34 +505,34 @@ def cov_ssc(pk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
         raise ValueError(f"counterterms must have one entry per tracer (4); got {counterterms!r}.")
     ct1, ct2, ct3, ct4 = (None if c is None else bool(c) for c in counterterms)
     if sigma2_b is None:
-        sigma2_b_fn = lambda z_i: sigma2_b_disc(hm.cosmology, z_i, f_sky=f_sky)
+        sigma2_b_z = jnp.atleast_1d(sigma2_b_disc(hm.cosmology, z, f_sky=f_sky))
     else:
-        sigma2_b_fn = lambda z_i: jnp.interp(z_i, jnp.asarray(sigma2_b[0]), jnp.asarray(sigma2_b[1]))
+        sigma2_b_z = jnp.interp(z, jnp.asarray(sigma2_b[0]), jnp.asarray(sigma2_b[1]))
 
-    def get_cov_slice(z_i, kernel12, kernel34):
-        chi = hm.cosmology.angular_diameter_distance(z_i) * (1.0 + z_i)
-        k1 = (l1 + 0.5) / chi
-        k2 = (l2 + 0.5) / chi
-
-        response1 = jnp.reshape(_dPk_response(
-            hm, k1, z_i, tracer1.profile, tracer2.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
-            needs_counterterm1=ct1, needs_counterterm2=ct2,
-        ), (l1.size,))  # (N_l1,)
-        response2 = jnp.reshape(_dPk_response(
-            hm, k2, z_i, tracer3.profile, tracer4.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
+    chi = hm.cosmology.angular_diameter_distance(z) * (1.0 + z)
+    volume = jnp.atleast_1d(hm.cosmology.comoving_volume_element(z))
+    k1_2d = (l1[:, None] + 0.5) / chi[None, :]
+    response1 = _dPk_response_2d_k(
+        hm, k1_2d, z, tracer1.profile, tracer2.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
+        needs_counterterm1=ct1, needs_counterterm2=ct2,
+    ).T  # (Nz, N_l1)
+    if same_l and tracer1 is tracer3 and tracer2 is tracer4 and ct1 == ct3 and ct2 == ct4:
+        response2 = response1
+    else:
+        k2_2d = (l2[:, None] + 0.5) / chi[None, :]
+        response2 = _dPk_response_2d_k(
+            hm, k2_2d, z, tracer3.profile, tracer4.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
             needs_counterterm1=ct3, needs_counterterm2=ct4,
-        ), (l2.size,))  # (N_l2,)
-        sigma2_b_i = jnp.squeeze(sigma2_b_fn(z_i))
-        volume = jnp.squeeze(hm.cosmology.comoving_volume_element(z_i))
-        # Pass response1 and response2 separately so their product (~1e-40 for tSZ)
-        # does not underflow float32 before entering log space.
-        return _log_product(
-            (response1[:, None], response2[None, :], kernel12[:, None], kernel34[None, :], volume, sigma2_b_i),
-            extra_log=-6.0 * jnp.log(chi),
-        )
+        ).T  # (Nz, N_l2)
 
+    # Pass response1 and response2 separately so their product (~1e-40 for tSZ)
+    # does not underflow float32 before entering log space.
     # No 1/(4*pi*f_sky) prefactor: the footprint enters only through sigma2_b.
-    signs, logs = jax.vmap(get_cov_slice)(z, kernels12, kernels34)  # (Nz, N_l1, N_l2)
+    signs, logs = _log_product(
+        (response1[:, :, None], response2[:, None, :], kernels12[:, :, None], kernels34[:, None, :],
+         volume[:, None, None], sigma2_b_z[:, None, None]),
+        extra_log=-6.0 * jnp.log(chi)[:, None, None],
+    )
     cov = _sum_from_logs(signs, logs, z_gl_w[:, None, None])
 
     return jnp.squeeze(cov)

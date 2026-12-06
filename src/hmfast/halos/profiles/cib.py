@@ -531,6 +531,14 @@ class S12CIBProfile(CIBProfile):
 
         return jnp.squeeze(cen_term + sat_term)
 
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space S12 CIB profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
+        lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
+        u_m = NFWMatterProfile()._unit_fourier_2d_k(halo_model, k_2d, m, z)
+        return (1.0 / (4.0 * jnp.pi)) * (lc[None, :, :] + ls[None, :, :] * u_m)
+
 
 jax.tree_util.register_pytree_node(
     S12CIBProfile,
@@ -1052,6 +1060,14 @@ class M21CIBProfile(CIBProfile):
         cen_term = jnp.broadcast_to((1 / (4 * jnp.pi)) * lc[None, :, :], sat_term.shape)
 
         return jnp.squeeze(cen_term + sat_term)
+
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space S12 CIB profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
+        lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
+        u_m = NFWMatterProfile()._unit_fourier_2d_k(halo_model, k_2d, m, z)
+        return (1.0 / (4.0 * jnp.pi)) * (lc[None, :, :] + ls[None, :, :] * u_m)
 
 
 jax.tree_util.register_pytree_node(

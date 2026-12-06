@@ -437,35 +437,174 @@ def _cubic_weight_matrix(index, fraction, n_source):
     )
 
 
-def _exact_cubic(table, log_q, lq0, dlq, left, right):
-    """Cubic at each entry of ``log_q``.
+def _interp_uniform_axis0(x, x0, dx, fp, *, extrap=False, x_last=None, left=jnp.nan, right=jnp.nan):
+    """Linear interpolation of ``fp`` (shape ``(n, ...)``) along axis 0 on uniform grid ``x0 + i * dx``.
 
-    The stencil is a matrix product. Points off the left or right of the table
-    take ``left`` or ``right``; those are the ``q -> 0`` integral and the last
-    sample, and a cubic extrapolation there is wrong.
+    Uses arithmetic indexing instead of binary search (``jnp.interp``), which avoids slow
+    dynamic loops on TPU. When ``extrap=True``, out-of-range points linearly extrapolate using
+    the endpoint segment slopes; otherwise they take ``left`` / ``right``.
+    """
+    n = fp.shape[0]
+    x = jnp.asarray(x)
+    t = (x - x0) / dx
+    i = jnp.clip(jnp.floor(t).astype(jnp.int32), 0, n - 2)
+    d = (t - i.astype(t.dtype)).reshape(x.shape + (1,) * (fp.ndim - 1))
+    out = fp[i] + d * (fp[i + 1] - fp[i])
+    if not extrap:
+        hi = x0 + (n - 1) * dx if x_last is None else x_last
+        lo_mask = (x < x0).reshape(x.shape + (1,) * (fp.ndim - 1))
+        hi_mask = (x > hi).reshape(x.shape + (1,) * (fp.ndim - 1))
+        out = jnp.where(lo_mask, left, jnp.where(hi_mask, right, out))
+    return out
+
+
+def _interp_uniform_2d(x_2d, x0, dx, fp_2d, *, extrap=False, x_last=None, left=jnp.nan, right=jnp.nan):
+    """Linear interpolation of ``fp_2d`` (shape ``(n, N_c)``) at per-column queries ``x_2d`` (shape ``(N_q, N_c)``)."""
+    n, n_c = fp_2d.shape
+    t = (x_2d - x0) / dx
+    i = jnp.clip(jnp.floor(t).astype(jnp.int32), 0, n - 2)
+    d = t - i.astype(t.dtype)
+    cols = jnp.arange(n_c, dtype=jnp.int32)[None, :]
+    v0 = fp_2d[i, cols]
+    v1 = fp_2d[i + 1, cols]
+    out = v0 + d * (v1 - v0)
+    if not extrap:
+        hi = x0 + (n - 1) * dx if x_last is None else x_last
+        out = jnp.where(x_2d < x0, left, jnp.where(x_2d > hi, right, out))
+    return out
+
+
+def _build_mxu_linear_tables(fp_2d, block=16):
+    """Pack ``(y_i, y_{i+1} - y_i)`` of ``fp_2d`` (shape ``(n, N_c)``) for 2-level MXU lookup on TPU.
+
+    Returns ``(C_all, n_bins, n_hi)`` where ``C_all`` has shape ``(N_c, n_hi, block * 2)``.
+    """
+    n, n_c = fp_2d.shape
+    n_bins = n - 1
+    n_hi = (n_bins + block - 1) // block
+    pad = n_hi * block - n_bins
+    y0 = fp_2d[:-1]
+    dy = fp_2d[1:] - fp_2d[:-1]
+    coeffs = jnp.moveaxis(jnp.stack([y0, dy], axis=-1), 1, 0)  # (N_c, n_bins, 2)
+    if pad > 0:
+        coeffs = jnp.pad(coeffs, ((0, 0), (0, pad), (0, 0)))
+    return coeffs.reshape((n_c, n_hi, block * 2)), n_bins, n_hi
+
+
+def _mxu_lookup_pair_1d(C_slice, idx, block=16):
+    """Look up ``(y0[idx], dy[idx])`` from a packed table ``C_slice`` of shape ``(n_hi, block * 2)``."""
+    n_hi = C_slice.shape[0]
+    shape = idx.shape
+    flat = idx.reshape((-1,))
+    hi = flat // block
+    lo = flat - hi * block
+    m_hi = (hi[:, None] == jnp.arange(n_hi, dtype=jnp.int32)[None, :]).astype(C_slice.dtype)
+    blk = (m_hi @ C_slice).reshape((-1, block, 2))
+    m_lo = (lo[:, None] == jnp.arange(block, dtype=jnp.int32)[None, :]).astype(C_slice.dtype)
+    c = jnp.einsum("qb,qbk->qk", m_lo, blk)
+    return c[:, 0].reshape(shape), c[:, 1].reshape(shape)
+
+
+def _exact_cubic_1d(table, log_q, lq0, dlq, left, right, block=16, chunk_size=16384):
+    """Two-level MXU-factored cubic polynomial lookup for a shared 1D table (``table.shape[1] == 1``).
+
+    Precomputes the 4 Horner coefficients per interior bin and looks them up via a coarse
+    one-hot matmul (``n_hi`` ~ 20) followed by a block-16 select, chunked via ``lax.scan``
+    when the query count is large so peak VMEM and XLA compile time stay small on TPU.
     """
     n_source = table.shape[0]
+    t = table[:, 0]
+    p0, p1, p2, p3 = t[:-3], t[1:-2], t[2:-1], t[3:]
+    c0 = p1
+    c1 = 0.5 * (p2 - p0)
+    c2 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+    c3 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+    coeffs_all = jnp.stack([c0, c1, c2, c3], axis=-1)  # (n_bins, 4)
+    n_bins = coeffs_all.shape[0]
+    n_hi = (n_bins + block - 1) // block
+    pad = n_hi * block - n_bins
+    if pad > 0:
+        coeffs_all = jnp.pad(coeffs_all, ((0, pad), (0, 0)))
+    C_mat = coeffs_all.reshape((n_hi, block * 4))
+    hi_range = jnp.arange(n_hi, dtype=jnp.int32)[None, :]
+    lo_range = jnp.arange(block, dtype=jnp.int32)[None, :]
+    left_s = jnp.reshape(left, ())
+    right_s = jnp.reshape(right, ())
+
+    def eval_chunk(q_chunk):
+        coord = (q_chunk - lq0) / dlq
+        bin_idx = jnp.clip(jnp.floor(coord).astype(jnp.int32), 1, n_source - 3)
+        d = coord - bin_idx.astype(coord.dtype)
+        idx = bin_idx - 1
+        hi = idx // block
+        lo = idx - hi * block
+        m_hi = (hi[:, None] == hi_range).astype(t.dtype)
+        blk = (m_hi @ C_mat).reshape((-1, block, 4))
+        m_lo = (lo[:, None] == lo_range).astype(t.dtype)
+        c = jnp.einsum("qb,qbk->qk", m_lo, blk)
+        val = c[:, 0] + d * (c[:, 1] + d * (c[:, 2] + d * c[:, 3]))
+        val = jax.lax.select(coord < 0, jnp.broadcast_to(left_s, val.shape), val)
+        val = jax.lax.select(coord > n_source - 1, jnp.broadcast_to(right_s, val.shape), val)
+        return val
+
+    q_flat = jnp.reshape(log_q, (-1,))
+    n_q = q_flat.shape[0]
+    if n_q <= chunk_size:
+        out = eval_chunk(q_flat)
+    else:
+        n_chunks = (n_q + chunk_size - 1) // chunk_size
+        q_pad = n_chunks * chunk_size - n_q
+        if q_pad > 0:
+            # Pad with a safe interior constant so reverse-mode AD never touches padded slots.
+            q_flat = jnp.pad(q_flat, ((0, q_pad),), constant_values=lq0)
+        q_chunks = q_flat.reshape((n_chunks, chunk_size))
+        _, out_chunks = lax.scan(lambda _, qc: (None, eval_chunk(qc)), None, q_chunks)
+        out = out_chunks.reshape((-1,))[:n_q]
+    return jnp.reshape(out, log_q.shape)
+
+
+def _exact_cubic_2d(table, log_q, lq0, dlq, left, right):
+    """Single-mask polynomial ``lax.scan`` cubic interpolation for multi-column tables."""
+    n_source = table.shape[0]
+    p0, p1, p2, p3 = table[:-3], table[1:-2], table[2:-1], table[3:]
+    c0 = p1
+    c1 = 0.5 * (p2 - p0)
+    c2 = p0 - 2.5 * p1 + 2.0 * p2 - 0.5 * p3
+    c3 = -0.5 * p0 + 1.5 * p1 - 1.5 * p2 + 0.5 * p3
+    n_bins = c0.shape[0]
+    bins = jnp.arange(n_bins, dtype=jnp.int32)[:, None]
     leading = log_q.shape[0] if log_q.ndim else 1
     query = jnp.reshape(log_q, (leading, -1))
-    left = jnp.reshape(left, (-1,))
-    right = jnp.reshape(right, (-1,))
-    rows = []
-    for j in range(leading):
-        coordinate = (query[j] - lq0) / dlq
-        bin_index = jnp.clip(jnp.floor(coordinate).astype(jnp.int32), 1, n_source - 3)
-        fraction = coordinate - bin_index.astype(coordinate.dtype)
-        weights = _cubic_weight_matrix(bin_index, fraction, n_source)
-        if table.shape[1] == 1:
-            row = weights @ table[:, 0]
-            row_left = jnp.broadcast_to(left, row.shape)
-            row_right = jnp.broadcast_to(right, row.shape)
-        else:
-            row = jnp.einsum("cs,sc->c", weights, table)
-            row_left, row_right = left, right
-        row = jax.lax.select(coordinate < 0, row_left, row)
-        row = jax.lax.select(coordinate > n_source - 1, row_right, row)
-        rows.append(row)
-    return jnp.reshape(jnp.stack(rows, 0), log_q.shape)
+    left_r = jnp.reshape(left, (-1,))
+    right_r = jnp.reshape(right, (-1,))
+
+    def step(_, q_row):
+        coord = (q_row - lq0) / dlq
+        bin_idx = jnp.clip(jnp.floor(coord).astype(jnp.int32), 1, n_source - 3)
+        d = coord - bin_idx.astype(coord.dtype)
+        mask = (bins == (bin_idx - 1)[None, :]).astype(table.dtype)
+        v0 = jnp.sum(mask * c0, axis=0)
+        v1 = jnp.sum(mask * c1, axis=0)
+        v2 = jnp.sum(mask * c2, axis=0)
+        v3 = jnp.sum(mask * c3, axis=0)
+        row = v0 + d * (v1 + d * (v2 + d * v3))
+        row = jax.lax.select(coord < 0, left_r, row)
+        row = jax.lax.select(coord > n_source - 1, right_r, row)
+        return None, row
+
+    _, rows = lax.scan(step, None, query)
+    return jnp.reshape(rows, log_q.shape)
+
+
+def _exact_cubic(table, log_q, lq0, dlq, left, right):
+    """Cubic interpolation at each entry of ``log_q`` without slow indirect gathers on TPU.
+
+    Points off the left or right of the table take ``left`` or ``right``; those are the
+    ``q -> 0`` integral and the last sample, and a cubic extrapolation there is wrong.
+    """
+    if table.shape[1] == 1:
+        return _exact_cubic_1d(table, log_q, lq0, dlq, left, right)
+    return _exact_cubic_2d(table, log_q, lq0, dlq, left, right)
 
 
 @jax.jit

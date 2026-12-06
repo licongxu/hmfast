@@ -4,6 +4,7 @@ from functools import partial
 from abc import ABC, abstractmethod
 
 from hmfast.halos.massdef import MassDefinition
+from hmfast.utils import _interp_uniform_axis0
 
 
 class HaloMassFunction(ABC):
@@ -134,12 +135,20 @@ class T08HaloMassFunction(HaloMassFunction):
 
         # σ is computed at each requested z, so only the mass is interpolated.
         ln_M_grid, sigma_grid = cosmology._compute_sigma_grid(z)
-        interp_m = jax.vmap(lambda row: jnp.interp(jnp.log(m), ln_M_grid, row, left=jnp.nan, right=jnp.nan))
-        dlnnu_dlnm_grid = -2.0 * jax.vmap(lambda row: jnp.gradient(row, ln_M_grid))(jnp.log(sigma_grid))
+        d_ln_M = jax.lax.stop_gradient((ln_M_grid[-1] - ln_M_grid[0]) / (ln_M_grid.shape[0] - 1))
+        ln_sigma_grid = jnp.log(sigma_grid)
+        dlnnu_dlnm_grid = -2.0 * jnp.gradient(ln_sigma_grid, d_ln_M, axis=1)
 
-        sigma_m = jnp.exp(interp_m(jnp.log(sigma_grid))).T
+        ln_m = jnp.log(m)
+        sigma_m = jnp.exp(_interp_uniform_axis0(
+            ln_m, ln_M_grid[0], d_ln_M, ln_sigma_grid.T,
+            extrap=False, x_last=ln_M_grid[-1], left=jnp.nan, right=jnp.nan,
+        ))
         hmf = self._f_sigma(cosmology, sigma_m.T, z, mass_def=mass_def).T
-        dlnnu_dlnm = interp_m(dlnnu_dlnm_grid).T
+        dlnnu_dlnm = _interp_uniform_axis0(
+            ln_m, ln_M_grid[0], d_ln_M, dlnnu_dlnm_grid.T,
+            extrap=False, x_last=ln_M_grid[-1], left=jnp.nan, right=jnp.nan,
+        )
 
         rho_mean_0 = cosmology.rho_x(0.0, "matter")
         if cosmology.ncdm_mode == "cb":
@@ -272,12 +281,20 @@ class T10HaloMassFunction(HaloMassFunction):
 
         # σ is computed at each requested z, so only the mass is interpolated.
         ln_M_grid, sigma_grid = cosmology._compute_sigma_grid(z)
-        interp_m = jax.vmap(lambda row: jnp.interp(jnp.log(m), ln_M_grid, row, left=jnp.nan, right=jnp.nan))
-        dlnnu_dlnm_grid = -2.0 * jax.vmap(lambda row: jnp.gradient(row, ln_M_grid))(jnp.log(sigma_grid))
+        d_ln_M = jax.lax.stop_gradient((ln_M_grid[-1] - ln_M_grid[0]) / (ln_M_grid.shape[0] - 1))
+        ln_sigma_grid = jnp.log(sigma_grid)
+        dlnnu_dlnm_grid = -2.0 * jnp.gradient(ln_sigma_grid, d_ln_M, axis=1)
 
-        sigma_m = jnp.exp(interp_m(jnp.log(sigma_grid))).T
+        ln_m = jnp.log(m)
+        sigma_m = jnp.exp(_interp_uniform_axis0(
+            ln_m, ln_M_grid[0], d_ln_M, ln_sigma_grid.T,
+            extrap=False, x_last=ln_M_grid[-1], left=jnp.nan, right=jnp.nan,
+        ))
         hmf = self._f_sigma(cosmology, sigma_m.T, z, mass_def=mass_def).T
-        dlnnu_dlnm = interp_m(dlnnu_dlnm_grid).T
+        dlnnu_dlnm = _interp_uniform_axis0(
+            ln_m, ln_M_grid[0], d_ln_M, dlnnu_dlnm_grid.T,
+            extrap=False, x_last=ln_M_grid[-1], left=jnp.nan, right=jnp.nan,
+        )
 
         rho_mean_0 = cosmology.rho_x(0.0, "matter")
         if cosmology.ncdm_mode == "cb":

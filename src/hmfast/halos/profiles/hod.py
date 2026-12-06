@@ -224,11 +224,15 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         Ntot = self.n_cen(halo_model, m) + self.n_sat(halo_model, m)
         dndlnm = jnp.reshape(halo_model.halo_mass_function.dndlnm(halo_model.cosmology, m, z, halo_model.mass_def), (len(m), len(z)))
         ng_val = jnp.sum(dndlnm * Ntot[:, None] * gl_w[:, None], axis=0)
-        m_min = jnp.atleast_1d(halo_model.m_range[0])
-        Ntot_min = (self.n_cen(halo_model, m_min) + self.n_sat(halo_model, m_min))[0]
-
-        # HM Consistency check
-        return jnp.squeeze(jax.lax.cond(halo_model.hm_consistency, lambda x: x + halo_model._counter_terms(z)[0] * Ntot_min, lambda x: x, ng_val))
+        if halo_model.hm_consistency:
+            rho_mean_0 = halo_model.cosmology.rho_x(0.0, "matter")
+            m_over_rho = ((m * 1e-12) / (rho_mean_0 * 1e-12))[:, None]
+            I0 = jnp.sum(dndlnm * m_over_rho * gl_w[:, None], axis=0)
+            n_min = (1.0 - I0) * ((rho_mean_0 * 1e-12) / (halo_model.m_range[0] * 1e-12))
+            m_min = jnp.atleast_1d(halo_model.m_range[0])
+            Ntot_min = (self.n_cen(halo_model, m_min) + self.n_sat(halo_model, m_min))[0]
+            ng_val = ng_val + n_min * Ntot_min
+        return jnp.squeeze(ng_val)
 
     @jax.jit
     def galaxy_bias(self, halo_model, z):
@@ -340,6 +344,15 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
 
         u_k = (1 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m)
         return jnp.squeeze(u_k)
+
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space HOD profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        Ns = self.n_sat(halo_model, m)
+        Nc = self.n_cen(halo_model, m)
+        ng = jnp.atleast_1d(self.ng_bar(halo_model, z))
+        u_m = NFWMatterProfile()._unit_fourier_2d_k(halo_model, k_2d, m, z)
+        return (1.0 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m)
         
 
 jax.tree_util.register_pytree_node(

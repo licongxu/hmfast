@@ -4,7 +4,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hmfast.utils import pairwise_sum
+from hmfast.cosmology.cosmopower import CosmoPowerCosmology
+from hmfast.halos.profiles.profiles_2pt import _profile_fourier_2d_k
+from hmfast.utils import pairwise_sum, _interp_uniform_axis0, _build_mxu_linear_tables, _mxu_lookup_pair_1d
 
 
 
@@ -127,15 +129,14 @@ def _dlogp_pair(k_tab, lp_tab, k0, d_p, d_m, d_sum):
     """
     n_k = len(k_tab)
     lk_min = float(np.log(k_tab[0]))
-    dlk = float(np.log(k_tab[1] / k_tab[0]))
-    lk_tab = jnp.asarray(np.log(k_tab))
+    dlk = float(np.log(k_tab[-1] / k_tab[0]) / (n_k - 1))
     slopes = (lp_tab[1:] - lp_tab[:-1]) / dlk
 
     lk_b = jnp.broadcast_to(jnp.log(k0), d_p.shape)
     u0 = (lk_b - lk_min) / dlk
     i0 = jnp.clip(jnp.floor(u0).astype(jnp.int32), 0, n_k - 2)
     s0 = slopes[i0]
-    rem0 = lk_b - lk_tab[i0]
+    rem0 = lk_b - (lk_min + i0.astype(lk_b.dtype) * dlk)
 
     def eval_branch(delta):
         u1 = (lk_b + delta - lk_min) / dlk
@@ -145,7 +146,7 @@ def _dlogp_pair(k_tab, lp_tab, k0, d_p, d_m, d_sum):
         kink = jnp.where(
             same,
             0.0,
-            (lp_tab[i1] - lp_tab[i0]) + s1 * (lk_b - lk_tab[i1])[..., None] - s0 * rem0[..., None],
+            (lp_tab[i1] - lp_tab[i0]) + s1 * (lk_b - (lk_min + i1.astype(lk_b.dtype) * dlk))[..., None] - s0 * rem0[..., None],
         )
         ds = jnp.where(same, 0.0, s1 - s0)
         val = kink + s1 * delta[..., None]
@@ -218,6 +219,115 @@ def _X3(k, kp, n_theta):
 
 
 # Shared angle-averaging helper for the Tk kernels
+
+def _eval_pk_from_log_table(k_arr, k_tab, lp_tab, *, extrapolate_k=True):
+    """Evaluate linear P(k, z) from precomputed uniform log-k table ``(k_tab, lp_tab)``."""
+    lk0 = float(np.log(k_tab[0]))
+    dlk = float(np.log(k_tab[-1] / k_tab[0]) / (len(k_tab) - 1))
+    val = jnp.exp(_interp_uniform_axis0(jnp.log(k_arr), lk0, dlk, lp_tab, extrap=True))
+    if not extrapolate_k:
+        mask = (k_arr >= k_tab[0]) & (k_arr <= k_tab[-1])
+        val = jnp.where(mask.reshape(k_arr.shape + (1,) * (lp_tab.ndim - 1)), val, jnp.nan)
+    return val
+
+
+def _pt_trispectrum_kernels(k_b, kp_b, pk, pkp, pkr_p, pkr_m, c_b, s_b, ch2_b, sh2_b, w_b, *,
+                            need_2h, need_3h, need_4h, k_tab=None, lp_tab=None):
+    """Shared cancellation-free PT angle-averaged kernels (Pbar, Bpt, T_pt) for Tk.
+
+    Reuses ``pkr_p``, ``pkr_m`` and ``f2`` across the 2h, 3h and 4h terms, and exploits
+    symmetry of ``|k + k'|`` so ``P3(k', k)`` needs no second ``P_lin`` evaluation.
+    ``pk`` has shape ``(Nu, 1, 1, Nz)``, ``pkp`` ``(1, Nv, 1, Nz)``, and ``pkr_p``/``pkr_m``
+    have shape ``(Nu, Nv, N_half, Nz)``.
+    """
+    Pbar = jnp.sum((pkr_p + pkr_m) * (0.5 * w_b), axis=2) if need_2h else None
+
+    Bpt = T_pt = None
+    if need_3h or need_4h:
+        r_b = kp_b / k_b
+        ri_b = k_b / kp_b
+        f2k_p, f2k_m = _f2_pm(r_b, c_b, ch2_b, sh2_b)
+        f2p_p, f2p_m = _f2_pm(ri_b, c_b, ch2_b, sh2_b)
+
+        if need_3h:
+            half_w = 0.5 * w_b
+            P3_kkp = jnp.sum((pkr_p * f2k_p[..., None] + pkr_m * f2k_m[..., None]) * half_w, axis=2)
+            P3_kpk = jnp.sum((pkr_p * f2p_p[..., None] + pkr_m * f2p_m[..., None]) * half_w, axis=2)
+            pk_2d = pk[:, :, 0, :]
+            pkp_2d = pkp[:, :, 0, :]
+            Bpt = (12.0 / 7.0) * pk_2d * pkp_2d + 2.0 * (pk_2d * P3_kkp + pkp_2d * P3_kpk)
+
+        if need_4h:
+            def intd_minus_closed_pm(rad):
+                s_sc = jnp.where(rad > 1.0, 1.0 / rad, 1.0)
+                rs = rad * s_sc
+                d_p = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * ch2_b
+                d_m = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * sh2_b
+                num_p = (5.0 * rad + (7.0 - 2.0 * rad * rad) * c_b) * s_sc
+                ang_p = ((3.0 / 7.0) * rad + 0.5 * (1.0 + rad * rad) * c_b + (4.0 / 7.0) * rad * c_b * c_b) * s_sc
+                num_m = ((rad - 1.0) * (2.0 * rad + 7.0) + 2.0 * (7.0 - 2.0 * rad * rad) * sh2_b) * s_sc
+                ang_m = (-0.5 * (rad - 1.0) ** 2 + sh2_b * (1.0 + rad * rad - (16.0 / 7.0) * rad * (1.0 - sh2_b))) * s_sc
+                i_p = jnp.where(d_p > 0.0, num_p * ang_p / d_p, 0.0)
+                i_m = jnp.where(d_m > 0.0, num_m * ang_m / d_m, 0.0)
+                return 0.5 * (i_p + i_m) - 1.75 * (1.0 + rad * rad)
+
+            ic_u = intd_minus_closed_pm(r_b)[..., None]
+            ic_v = intd_minus_closed_pm(ri_b)[..., None]
+
+            t_direct = (
+                pk ** 2 * (4.0 / 9.0) * pkp * ic_u
+                + pkp ** 2 * (4.0 / 9.0) * pk * ic_v
+                + 4.0 * (
+                    pkr_p * (pk * f2k_p[..., None] + pkp * f2p_p[..., None]) ** 2
+                    + pkr_m * (pk * f2k_m[..., None] + pkp * f2p_m[..., None]) ** 2
+                )
+            )
+
+            def exact_deltas(m_ratio):
+                m = jnp.minimum(m_ratio, 0.5)
+                m2 = m * m
+                dp = 0.5 * jnp.log1p(m * (m + 2.0 * c_b))
+                dm = 0.5 * jnp.log1p(m * (m - 2.0 * c_b))
+                dsum = 0.5 * jnp.log1p(m2 * (2.0 * (1.0 - 2.0 * c_b ** 2) + m2))
+                return dp, dm, dsum
+
+            r_u_safe = jnp.where(r_b > 10.0, r_b, 20.0)
+            dp_u, dm_u, dsum_u = exact_deltas(ri_b)
+            a_u, b_u, apb_u = _dlogp_pair(k_tab, lp_tab, kp_b, dp_u, dm_u, dsum_u)
+            Eu, Ou = _f2_sq_EO(r_u_safe, c_b, ch2_b, sh2_b)
+            ep_u, em_u = jnp.expm1(a_u), jnp.expm1(b_u)
+            bu_sq = pkp * (
+                _A_sym_large_r(r_u_safe, c_b, s_b)[..., None]
+                + 4.0 * ((jnp.expm1(apb_u) - ep_u * em_u) * Eu[..., None] + (ep_u - em_u) * Ou[..., None])
+            )
+            t_sq_u = (
+                pk ** 2 * bu_sq
+                + pkp ** 2 * ((4.0 / 9.0) * pk * ic_v + 4.0 * (pkr_p * f2p_p[..., None] ** 2 + pkr_m * f2p_m[..., None] ** 2))
+                + 8.0 * pk * pkp * (pkr_p * (f2k_p * f2p_p)[..., None] + pkr_m * (f2k_m * f2p_m)[..., None])
+            )
+
+            r_v_safe = jnp.where(ri_b > 10.0, ri_b, 20.0)
+            dp_v, dm_v, dsum_v = exact_deltas(r_b)
+            a_v, b_v, apb_v = _dlogp_pair(k_tab, lp_tab, k_b, dp_v, dm_v, dsum_v)
+            Ev, Ov = _f2_sq_EO(r_v_safe, c_b, ch2_b, sh2_b)
+            ep_v, em_v = jnp.expm1(a_v), jnp.expm1(b_v)
+            bv_sq = pk * (
+                _A_sym_large_r(r_v_safe, c_b, s_b)[..., None]
+                + 4.0 * ((jnp.expm1(apb_v) - ep_v * em_v) * Ev[..., None] + (ep_v - em_v) * Ov[..., None])
+            )
+            t_sq_v = (
+                pkp ** 2 * bv_sq
+                + pk ** 2 * ((4.0 / 9.0) * pkp * ic_u + 4.0 * (pkr_p * f2k_p[..., None] ** 2 + pkr_m * f2k_m[..., None] ** 2))
+                + 8.0 * pk * pkp * (pkr_p * (f2k_p * f2p_p)[..., None] + pkr_m * (f2k_m * f2p_m)[..., None])
+            )
+
+            sq_u = (r_b > 10.0)[..., None]
+            sq_v = (ri_b > 10.0)[..., None]
+            integrand = jnp.where(sq_u, t_sq_u, jnp.where(sq_v, t_sq_v, t_direct))
+            T_pt = jnp.sum(w_b * integrand, axis=2)
+
+    return Pbar, Bpt, T_pt
+
 
 def _kr_pkr_half(hm, k, kp, z_arr, ch2_b, sh2_b):
     """Paired (+c, -c) cancellation-free kr and P_lin(kr) arrays for the half-range theta grid."""
@@ -691,12 +801,83 @@ class Bk:
         _check_bk_inputs(k1, k2, mu12)
         return self._bk_tot(halo_model, k1, k2, mu12, z, profile1, profile2, profile3)
 
+    @partial(jax.jit, static_argnames=("inc1", "inc2", "inc3"))
+    def _bk_eval(self, halo_model, k1, k2, mu12, z, profile1, profile2, profile3, *, inc1, inc2, inc3):
+        hm = halo_model
+        profile2 = profile2 if profile2 is not None else profile1
+        profile3 = profile3 if profile3 is not None else profile1
+        z_arr = jnp.atleast_1d(z)
+        k1a, k2a, mu12a = jnp.broadcast_arrays(jnp.atleast_1d(k1), jnp.atleast_1d(k2), jnp.atleast_1d(mu12))
+        k3a = _ksum(k1a, k2a, mu12a)
+        n_k, n_z = len(k1a), len(z_arr)
+
+        if not (inc1 or inc2 or inc3):
+            return jnp.squeeze(jnp.zeros((n_k, n_z)))
+
+        m_u, w0, w1, w2, c0, c1, c2 = hm._mass_grid_weights(z_arr, need_b1=(inc2 or inc3), need_b2=inc3)
+        n_mu = hm.n_m + 1
+
+        if profile1 is profile2 and profile2 is profile3:
+            k_all = jnp.concatenate([k1a, k2a, k3a])
+            u_all = jnp.reshape(profile1.fourier(hm, k_all, m_u, z_arr), (3 * n_k, n_mu, n_z))
+            u1, u2, u3 = u_all[:n_k], u_all[n_k:2 * n_k], u_all[2 * n_k:]
+        else:
+            u1 = jnp.reshape(profile1.fourier(hm, k1a, m_u, z_arr), (n_k, n_mu, n_z))
+            u2 = jnp.reshape(profile2.fourier(hm, k2a, m_u, z_arr), (n_k, n_mu, n_z))
+            u3 = jnp.reshape(profile3.fourier(hm, k3a, m_u, z_arr), (n_k, n_mu, n_z))
+
+        def contract(u_prod, w, c_min):
+            val = jnp.sum(u_prod[:, 1:, :] * w[None, :, :], axis=1)
+            return val + c_min[None, :] * u_prod[:, 0, :] if hm.hm_consistency else val
+
+        total = 0.0
+        if inc1:
+            bk1h = contract(u1 * u2 * u3, w0, c0)
+            k_min = jnp.minimum(jnp.minimum(k1a, k2a), k3a)
+            mask = self.k_damp > 0
+            damping = jnp.where(mask, 1.0 - jnp.exp(-(k_min / jnp.where(mask, self.k_damp, 1.0)) ** 2), 1.0)
+            total = total + bk1h * damping[:, None]
+
+        if inc2 or inc3:
+            p_all = jnp.reshape(hm.cosmology.pk(jnp.concatenate([k1a, k2a, k3a]), z_arr, linear=True), (3 * n_k, n_z))
+            P1, P2, P3 = p_all[:n_k], p_all[n_k:2 * n_k], p_all[2 * n_k:]
+            I1_b1 = contract(u1, w1, c1)
+            I2_b1 = contract(u2, w1, c1)
+            I3_b1 = contract(u3, w1, c1)
+
+            if inc2:
+                J23 = contract(u2 * u3, w1, c1)
+                J13 = contract(u1 * u3, w1, c1)
+                J12 = contract(u1 * u2, w1, c1)
+                total = total + (P1 * I1_b1 * J23 + P2 * I2_b1 * J13 + P3 * I3_b1 * J12)
+
+            if inc3:
+                I1_b2 = contract(u1, w2, c2)
+                I2_b2 = contract(u2, w2, c2)
+                I3_b2 = contract(u3, w2, c2)
+                mu23 = _mu(k2a, k3a, k1a)
+                mu31 = _mu(k3a, k1a, k2a)
+                B_tree = (
+                    2.0 * _F2(k1a, k2a, mu12a)[:, None] * P1 * P2
+                    + 2.0 * _F2(k2a, k3a, mu23)[:, None] * P2 * P3
+                    + 2.0 * _F2(k3a, k1a, mu31)[:, None] * P3 * P1
+                )
+                tree_term = B_tree * I1_b1 * I2_b1 * I3_b1
+                b2_term = (
+                    I1_b2 * I2_b1 * I3_b1 * P2 * P3
+                    + I1_b1 * I2_b2 * I3_b1 * P1 * P3
+                    + I1_b1 * I2_b1 * I3_b2 * P1 * P2
+                )
+                total = total + (tree_term + b2_term)
+
+        return jnp.squeeze(total)
+
     @jax.jit
     def _bk_tot(self, halo_model, k1, k2, mu12, z, profile1, profile2=None, profile3=None):
-        b1h = self._bk_1h(halo_model, k1, k2, mu12, z, profile1, profile2, profile3) if self.include_1h else 0.0
-        b2h = self._bk_2h(halo_model, k1, k2, mu12, z, profile1, profile2, profile3) if self.include_2h else 0.0
-        b3h = self._bk_3h(halo_model, k1, k2, mu12, z, profile1, profile2, profile3) if self.include_3h else 0.0
-        return b1h + b2h + b3h
+        return self._bk_eval(
+            halo_model, k1, k2, mu12, z, profile1, profile2, profile3,
+            inc1=self.include_1h, inc2=self.include_2h, inc3=self.include_3h,
+        )
 
 
 jax.tree_util.register_pytree_node(
@@ -1168,6 +1349,483 @@ class Tk:
     # Combined 1-halo + 2-halo + 3-halo + 4-halo term
     # ------------------------------------------------------------------
 
+    @partial(jax.jit, static_argnames=("inc1", "inc2", "inc3", "inc4"))
+    def _tk_eval(self, halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4, *, inc1, inc2, inc3, inc4):
+        hm = halo_model
+        profile2 = profile2 if profile2 is not None else profile1
+        profile3 = profile3 if profile3 is not None else profile1
+        profile4 = profile4 if profile4 is not None else profile2
+        z_arr = jnp.atleast_1d(z)
+        k_us, k_vs = jnp.atleast_1d(k_u), jnp.atleast_1d(k_v)
+        nu, nv, nz = len(k_us), len(k_vs), len(z_arr)
+
+        if not (inc1 or inc2 or inc3 or inc4):
+            return jnp.squeeze(jnp.zeros((nu, nv, nz)))
+
+        need_b1 = inc2 or inc3 or inc4
+        m_u, w0, w1, _, c0, c1, _ = hm._mass_grid_weights(z_arr, need_b1=need_b1)
+        n_mu = hm.n_m + 1
+
+        # Deduplicate profile evaluations across all four legs.
+        if profile1 is profile2 and profile2 is profile3 and profile3 is profile4:
+            k_uv = jnp.concatenate([k_us, k_vs])
+            u_uv = jnp.reshape(profile1.fourier(hm, k_uv, m_u, z_arr), (nu + nv, n_mu, nz))
+            u1 = u2 = u_uv[:nu]
+            u3 = u4 = u_uv[nu:]
+        else:
+            cache = {}
+            def get_u(prof, leg, k_leg):
+                key = (id(prof), leg)
+                if key not in cache:
+                    cache[key] = jnp.reshape(prof.fourier(hm, k_leg, m_u, z_arr), (len(k_leg), n_mu, nz))
+                return cache[key]
+            u1 = get_u(profile1, "u", k_us)
+            u2 = get_u(profile2, "u", k_us)
+            u3 = get_u(profile3, "v", k_vs)
+            u4 = get_u(profile4, "v", k_vs)
+
+        total = 0.0
+        if inc1:
+            t1h = jnp.einsum("umz,vmz,mz->uvz", u1[:, 1:, :] * u2[:, 1:, :], u3[:, 1:, :] * u4[:, 1:, :], w0)
+            if hm.hm_consistency:
+                t1h = t1h + c0[None, None, :] * (u1[:, 0, :] * u2[:, 0, :])[:, None, :] * (u3[:, 0, :] * u4[:, 0, :])[None, :, :]
+            total = total + t1h
+
+        if need_b1:
+            # Shared 1D, 2D and 3D mass integrals with identity deduplication.
+            i1_cache = {}
+            def contract_1(u_arr):
+                key = id(u_arr)
+                if key not in i1_cache:
+                    val = jnp.sum(u_arr[:, 1:, :] * w1[None, :, :], axis=1)
+                    if hm.hm_consistency:
+                        val = val + c1[None, :] * u_arr[:, 0, :]
+                    i1_cache[key] = val
+                return i1_cache[key]
+
+            I1u = contract_1(u1)[:, None, :]
+            I2u = contract_1(u2)[:, None, :]
+            I3v = contract_1(u3)[None, :, :]
+            I4v = contract_1(u4)[None, :, :]
+
+            c_pos, s_pos, ch2, sh2, w_pos = _theta_half_quadrature(self.n_theta)
+            c_b, s_b = c_pos[None, None, :], s_pos[None, None, :]
+            ch2_b, sh2_b = ch2[None, None, :], sh2[None, None, :]
+            w_b = w_pos[None, None, :, None]
+            k_b, kp_b = k_us[:, None, None], k_vs[None, :, None]
+            kr_p, kr_m = _kr_pm(k_b, kp_b, ch2_b, sh2_b)
+
+            if isinstance(hm.cosmology, CosmoPowerCosmology):
+                k_tab, lp_tab = _log_pk_table(hm, z_arr)
+                extrap_k = hm.cosmology.extrapolate_k
+                P_u_2d = _eval_pk_from_log_table(k_us, k_tab, lp_tab, extrapolate_k=extrap_k)
+                P_v_2d = _eval_pk_from_log_table(k_vs, k_tab, lp_tab, extrapolate_k=extrap_k)
+                kr_both = jnp.concatenate([kr_p.ravel(), kr_m.ravel()])
+                pkr_both = jnp.reshape(
+                    _eval_pk_from_log_table(kr_both, k_tab, lp_tab, extrapolate_k=extrap_k),
+                    (2,) + kr_p.shape + (nz,),
+                )
+                pkr_p, pkr_m = pkr_both[0], pkr_both[1]
+            else:
+                kr_both = jnp.concatenate([kr_p.ravel(), kr_m.ravel()])
+                k_all = jnp.concatenate([k_us, k_vs, kr_both])
+                p_all = jnp.reshape(hm.cosmology.pk(k_all, z_arr, linear=True), (len(k_all), nz))
+                P_u_2d = p_all[:nu]
+                P_v_2d = p_all[nu:nu + nv]
+                pkr_both = jnp.reshape(p_all[nu + nv:], (2,) + kr_p.shape + (nz,))
+                pkr_p, pkr_m = pkr_both[0], pkr_both[1]
+                k_tab, lp_tab = _log_pk_table(hm, z_arr) if inc4 else (None, None)
+
+            P_u = P_u_2d[:, None, :]
+            P_v = P_v_2d[None, :, :]
+            Pbar, Bpt, T_pt = _pt_trispectrum_kernels(
+                k_b, kp_b, P_u_2d[:, None, None, :], P_v_2d[None, :, None, :],
+                pkr_p, pkr_m, c_b, s_b, ch2_b, sh2_b, w_b,
+                need_2h=inc2, need_3h=inc3, need_4h=inc4, k_tab=k_tab, lp_tab=lp_tab,
+            )
+
+            if inc2 or inc3:
+                j_cache = {}
+                def pair_uv(ua, ub):
+                    key = (id(ua), id(ub))
+                    if key not in j_cache:
+                        val = jnp.einsum("umz,vmz,mz->uvz", ua[:, 1:, :], ub[:, 1:, :], w1)
+                        if hm.hm_consistency:
+                            val = val + c1[None, None, :] * ua[:, 0, :][:, None, :] * ub[:, 0, :][None, :, :]
+                        j_cache[key] = val
+                    return j_cache[key]
+
+                J13 = pair_uv(u1, u3)
+                J24 = pair_uv(u2, u4)
+                J14 = pair_uv(u1, u4)
+                J23 = pair_uv(u2, u3)
+
+            if inc2:
+                tk_22 = Pbar * (J13 * J24 + J14 * J23)
+
+                k_cache = {}
+                def triple_uv(ua, ub, uc, swap=False):
+                    key = (id(ua), id(ub), id(uc), swap)
+                    if key not in k_cache:
+                        if not swap:
+                            val = jnp.einsum("umz,vmz,mz->uvz", ua[:, 1:, :], ub[:, 1:, :] * uc[:, 1:, :], w1)
+                            if hm.hm_consistency:
+                                val = val + c1[None, None, :] * ua[:, 0, :][:, None, :] * (ub[:, 0, :] * uc[:, 0, :])[None, :, :]
+                        else:
+                            val = jnp.einsum("umz,vmz,mz->uvz", ub[:, 1:, :] * uc[:, 1:, :], ua[:, 1:, :], w1)
+                            if hm.hm_consistency:
+                                val = val + c1[None, None, :] * (ub[:, 0, :] * uc[:, 0, :])[:, None, :] * ua[:, 0, :][None, :, :]
+                        k_cache[key] = val
+                    return k_cache[key]
+
+                K_u2 = triple_uv(u2, u3, u4, swap=False)
+                K_u1 = triple_uv(u1, u3, u4, swap=False)
+                K_v4 = triple_uv(u4, u1, u2, swap=True)
+                K_v3 = triple_uv(u3, u1, u2, swap=True)
+                tk_13 = P_u * (I1u * K_u2 + I2u * K_u1) + P_v * (I3v * K_v4 + I4v * K_v3)
+                total = total + tk_22 + tk_13
+
+            if inc3:
+                tk_3h = Bpt * (I1u * I3v * J24 + I1u * I4v * J23 + I3v * I2u * J14 + I4v * I2u * J13)
+                total = total + tk_3h
+
+            if inc4:
+                total = total + T_pt * I1u * I2u * I3v * I4v
+
+        return jnp.squeeze(total)
+
+    def _tk_tot_2d_k(self, halo_model, k1_2d, k2_2d, z, profile1, profile2=None, profile3=None, profile4=None,
+                     *, l1=None, l2=None, chi=None):
+        """Vectorized Limber trispectrum T(k1_2d, k2_2d, z) for ``k1_2d`` (Nu, Nz) and ``k2_2d`` (Nv, Nz).
+
+        Returns shape ``(Nu, Nv, Nz)``. Mass weights and profiles are evaluated once across all ``z``.
+        When ``l1, l2, chi`` are supplied (as in ``cov_cng``), all ratio-dependent PT kernels
+        (which depend only on ``(l2 + 1/2) / (l1 + 1/2)``) are hoisted out of the redshift scan,
+        and per-redshift ``P_lin`` table lookups use 2-level MXU matmuls instead of slow 1D TPU gathers.
+        """
+        hm = halo_model
+        profile2 = profile2 if profile2 is not None else profile1
+        profile3 = profile3 if profile3 is not None else profile1
+        profile4 = profile4 if profile4 is not None else profile2
+        z_arr = jnp.atleast_1d(z)
+        nu, nz = k1_2d.shape
+        nv = k2_2d.shape[0]
+        inc1, inc2, inc3, inc4 = self.include_1h, self.include_2h, self.include_3h, self.include_4h
+
+        if not (inc1 or inc2 or inc3 or inc4):
+            return jnp.zeros((nu, nv, nz))
+
+        need_b1 = inc2 or inc3 or inc4
+        m_u, w0, w1, _, c0, c1, _ = hm._mass_grid_weights(z_arr, need_b1=need_b1)
+
+        if profile1 is profile2 and profile2 is profile3 and profile3 is profile4:
+            k_uv = jnp.concatenate([k1_2d, k2_2d], axis=0)
+            u_uv = _profile_fourier_2d_k(hm, profile1, k_uv, m_u, z_arr)
+            u1 = u2 = u_uv[:nu]
+            u3 = u4 = u_uv[nu:]
+        else:
+            cache = {}
+            def get_u(prof, leg, k_leg):
+                key = (id(prof), leg)
+                if key not in cache:
+                    cache[key] = _profile_fourier_2d_k(hm, prof, k_leg, m_u, z_arr)
+                return cache[key]
+            u1 = get_u(profile1, "u", k1_2d)
+            u2 = get_u(profile2, "u", k1_2d)
+            u3 = get_u(profile3, "v", k2_2d)
+            u4 = get_u(profile4, "v", k2_2d)
+
+        total = 0.0
+        if inc1:
+            t1h = jnp.einsum("umz,vmz,mz->uvz", u1[:, 1:, :] * u2[:, 1:, :], u3[:, 1:, :] * u4[:, 1:, :], w0)
+            if hm.hm_consistency:
+                t1h = t1h + c0[None, None, :] * (u1[:, 0, :] * u2[:, 0, :])[:, None, :] * (u3[:, 0, :] * u4[:, 0, :])[None, :, :]
+            total = total + t1h
+
+        if need_b1:
+            i1_cache = {}
+            def contract_1(u_arr):
+                key = id(u_arr)
+                if key not in i1_cache:
+                    val = jnp.sum(u_arr[:, 1:, :] * w1[None, :, :], axis=1)
+                    if hm.hm_consistency:
+                        val = val + c1[None, :] * u_arr[:, 0, :]
+                    i1_cache[key] = val
+                return i1_cache[key]
+
+            I1u = contract_1(u1)[:, None, :]
+            I2u = contract_1(u2)[:, None, :]
+            I3v = contract_1(u3)[None, :, :]
+            I4v = contract_1(u4)[None, :, :]
+
+            c_pos, s_pos, ch2, sh2, w_pos = _theta_half_quadrature(self.n_theta)
+            c_b, s_b = c_pos[None, None, :], s_pos[None, None, :]
+            ch2_b, sh2_b = ch2[None, None, :], sh2[None, None, :]
+            w_b = w_pos[None, None, :]
+
+            is_cp = isinstance(hm.cosmology, CosmoPowerCosmology)
+            if is_cp and l1 is not None and l2 is not None and chi is not None:
+                # Fast TPU path: hoist all ratio-dependent kernels (independent of z) and use
+                # 2-level MXU table lookups inside the redshift scan instead of 1D scalar gathers.
+                k_tab, lp_tab = _log_pk_table(hm, z_arr)
+                extrap_k = hm.cosmology.extrapolate_k
+                lk_min = float(np.log(k_tab[0]))
+                lk_max = float(np.log(k_tab[-1]))
+                dlk = float(np.log(k_tab[-1] / k_tab[0]) / (len(k_tab) - 1))
+                inv_dlk = 1.0 / dlk
+                C_all, n_bins, _ = _build_mxu_linear_tables(lp_tab, block=16)
+
+                lu = l1 + 0.5
+                lv = l2 + 0.5
+                lu_b, lv_b = lu[:, None, None], lv[None, :, None]
+                kr_u_p, kr_u_m = _kr_pm(lu_b, lv_b, ch2_b, sh2_b)
+                log_kr_u_both = jnp.log(jnp.stack([kr_u_p, kr_u_m], axis=0))  # (2, Nu, Nv, N_half)
+                log_lu = jnp.log(lu)
+                log_lv = jnp.log(lv)
+                log_chi = jnp.log(chi)
+
+                if inc3 or inc4:
+                    r_b = lv_b / lu_b
+                    ri_b = lu_b / lv_b
+                    f2k_p, f2k_m = _f2_pm(r_b, c_b, ch2_b, sh2_b)
+                    f2p_p, f2p_m = _f2_pm(ri_b, c_b, ch2_b, sh2_b)
+
+                if inc4:
+                    def intd_minus_closed_pm(rad):
+                        s_sc = jnp.where(rad > 1.0, 1.0 / rad, 1.0)
+                        rs = rad * s_sc
+                        d_p = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * ch2_b
+                        d_m = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * sh2_b
+                        num_p = (5.0 * rad + (7.0 - 2.0 * rad * rad) * c_b) * s_sc
+                        ang_p = ((3.0 / 7.0) * rad + 0.5 * (1.0 + rad * rad) * c_b + (4.0 / 7.0) * rad * c_b * c_b) * s_sc
+                        num_m = ((rad - 1.0) * (2.0 * rad + 7.0) + 2.0 * (7.0 - 2.0 * rad * rad) * sh2_b) * s_sc
+                        ang_m = (-0.5 * (rad - 1.0) ** 2 + sh2_b * (1.0 + rad * rad - (16.0 / 7.0) * rad * (1.0 - sh2_b))) * s_sc
+                        i_p = jnp.where(d_p > 0.0, num_p * ang_p / d_p, 0.0)
+                        i_m = jnp.where(d_m > 0.0, num_m * ang_m / d_m, 0.0)
+                        return 0.5 * (i_p + i_m) - 1.75 * (1.0 + rad * rad)
+
+                    ic_u = intd_minus_closed_pm(r_b)
+                    ic_v = intd_minus_closed_pm(ri_b)
+
+                    def exact_deltas(m_ratio):
+                        m = jnp.minimum(m_ratio, 0.5)
+                        m2 = m * m
+                        dp = 0.5 * jnp.log1p(m * (m + 2.0 * c_b))
+                        dm = 0.5 * jnp.log1p(m * (m - 2.0 * c_b))
+                        dsum = 0.5 * jnp.log1p(m2 * (2.0 * (1.0 - 2.0 * c_b ** 2) + m2))
+                        return dp, dm, dsum
+
+                    r_u_safe = jnp.where(r_b > 10.0, r_b, 20.0)
+                    dp_u, dm_u, dsum_u = exact_deltas(ri_b)
+                    Eu, Ou = _f2_sq_EO(r_u_safe, c_b, ch2_b, sh2_b)
+                    Asym_u = _A_sym_large_r(r_u_safe, c_b, s_b)
+
+                    r_v_safe = jnp.where(ri_b > 10.0, ri_b, 20.0)
+                    dp_v, dm_v, dsum_v = exact_deltas(r_b)
+                    Ev, Ov = _f2_sq_EO(r_v_safe, c_b, ch2_b, sh2_b)
+                    Asym_v = _A_sym_large_r(r_v_safe, c_b, s_b)
+
+                    sq_u = r_b > 10.0
+                    sq_v = ri_b > 10.0
+
+                def eval_mxu_pk(C_z, lk_arr):
+                    t = (lk_arr - lk_min) * inv_dlk
+                    idx = jnp.clip(jnp.floor(t).astype(jnp.int32), 0, n_bins - 1)
+                    d = t - idx.astype(t.dtype)
+                    y0, dy = _mxu_lookup_pair_1d(C_z, idx, block=16)
+                    val = jnp.exp(y0 + d * dy)
+                    if not extrap_k:
+                        val = jnp.where((lk_arr >= lk_min) & (lk_arr <= lk_max), val, jnp.nan)
+                    return val
+
+                def dlogp_pair_mxu(C_z, lk0_1d, axis_bcast, dp, dm, dsum):
+                    # Look up base bins on the 1D leg (Nu or Nv points), then pair-lookup shifted bins.
+                    u0 = (lk0_1d - lk_min) * inv_dlk
+                    i0_1d = jnp.clip(jnp.floor(u0).astype(jnp.int32), 0, n_bins - 1)
+                    y0_1d, dy0_1d = _mxu_lookup_pair_1d(C_z, i0_1d, block=16)
+                    s0_1d = dy0_1d * inv_dlk
+                    rem0_1d = lk0_1d - (lk_min + i0_1d.astype(lk0_1d.dtype) * dlk)
+
+                    if axis_bcast == 0:
+                        lk_b = lk0_1d[:, None, None]
+                        i0 = i0_1d[:, None, None]
+                        y0, s0, rem0 = y0_1d[:, None, None], s0_1d[:, None, None], rem0_1d[:, None, None]
+                    else:
+                        lk_b = lk0_1d[None, :, None]
+                        i0 = i0_1d[None, :, None]
+                        y0, s0, rem0 = y0_1d[None, :, None], s0_1d[None, :, None], rem0_1d[None, :, None]
+
+                    u_pm = jnp.stack([lk_b + dp, lk_b + dm], axis=0)
+                    i_pm = jnp.clip(jnp.floor((u_pm - lk_min) * inv_dlk).astype(jnp.int32), 0, n_bins - 1)
+                    y_pm, dy_pm = _mxu_lookup_pair_1d(C_z, i_pm, block=16)
+                    s_pm = dy_pm * inv_dlk
+
+                    def finish(i1, y1, s1, delta):
+                        same = i1 == i0
+                        kink = jnp.where(
+                            same, 0.0,
+                            (y1 - y0) + s1 * (lk_b - (lk_min + i1.astype(lk_b.dtype) * dlk)) - s0 * rem0,
+                        )
+                        ds = jnp.where(same, 0.0, s1 - s0)
+                        return kink + s1 * delta, kink, ds
+
+                    a, kink_p, ds_p = finish(i_pm[0], y_pm[0], s_pm[0], dp)
+                    b, kink_m, ds_m = finish(i_pm[1], y_pm[1], s_pm[1], dm)
+                    apb = kink_p + kink_m + s0 * dsum + ds_p * dp + ds_m * dm
+                    return a, b, apb
+
+                def pt_slice_mxu(_, xs):
+                    C_z, lchi_z = xs
+                    lk_u = log_lu - lchi_z
+                    lk_v = log_lv - lchi_z
+                    p_uv = eval_mxu_pk(C_z, jnp.concatenate([lk_u, lk_v]))
+                    p_u, p_v = p_uv[:nu], p_uv[nu:]
+                    pkr_both = eval_mxu_pk(C_z, log_kr_u_both - lchi_z)
+                    pkr_p, pkr_m = pkr_both[0], pkr_both[1]
+
+                    Pbar_z = jnp.sum((pkr_p + pkr_m) * (0.5 * w_b), axis=2) if inc2 else jnp.zeros(())
+                    pk_b = p_u[:, None, None]
+                    pkp_b = p_v[None, :, None]
+
+                    if inc3:
+                        hw = 0.5 * w_b
+                        P3_kkp = jnp.sum((pkr_p * f2k_p + pkr_m * f2k_m) * hw, axis=2)
+                        P3_kpk = jnp.sum((pkr_p * f2p_p + pkr_m * f2p_m) * hw, axis=2)
+                        Bpt_z = (12.0 / 7.0) * p_u[:, None] * p_v[None, :] + 2.0 * (p_u[:, None] * P3_kkp + p_v[None, :] * P3_kpk)
+                    else:
+                        Bpt_z = jnp.zeros(())
+
+                    if inc4:
+                        t_direct = (
+                            pk_b ** 2 * (4.0 / 9.0) * pkp_b * ic_u
+                            + pkp_b ** 2 * (4.0 / 9.0) * pk_b * ic_v
+                            + 4.0 * (
+                                pkr_p * (pk_b * f2k_p + pkp_b * f2p_p) ** 2
+                                + pkr_m * (pk_b * f2k_m + pkp_b * f2p_m) ** 2
+                            )
+                        )
+                        a_u, b_u, apb_u = dlogp_pair_mxu(C_z, lk_v, 1, dp_u, dm_u, dsum_u)
+                        ep_u, em_u = jnp.expm1(a_u), jnp.expm1(b_u)
+                        bu_sq = pkp_b * (Asym_u + 4.0 * ((jnp.expm1(apb_u) - ep_u * em_u) * Eu + (ep_u - em_u) * Ou))
+                        t_sq_u = (
+                            pk_b ** 2 * bu_sq
+                            + pkp_b ** 2 * ((4.0 / 9.0) * pk_b * ic_v + 4.0 * (pkr_p * f2p_p ** 2 + pkr_m * f2p_m ** 2))
+                            + 8.0 * pk_b * pkp_b * (pkr_p * (f2k_p * f2p_p) + pkr_m * (f2k_m * f2p_m))
+                        )
+                        a_v, b_v, apb_v = dlogp_pair_mxu(C_z, lk_u, 0, dp_v, dm_v, dsum_v)
+                        ep_v, em_v = jnp.expm1(a_v), jnp.expm1(b_v)
+                        bv_sq = pk_b * (Asym_v + 4.0 * ((jnp.expm1(apb_v) - ep_v * em_v) * Ev + (ep_v - em_v) * Ov))
+                        t_sq_v = (
+                            pkp_b ** 2 * bv_sq
+                            + pk_b ** 2 * ((4.0 / 9.0) * pkp_b * ic_u + 4.0 * (pkr_p * f2k_p ** 2 + pkr_m * f2k_m ** 2))
+                            + 8.0 * pk_b * pkp_b * (pkr_p * (f2k_p * f2p_p) + pkr_m * (f2k_m * f2p_m))
+                        )
+                        integrand = jnp.where(sq_u, t_sq_u, jnp.where(sq_v, t_sq_v, t_direct))
+                        T_pt_z = jnp.sum(w_b * integrand, axis=2)
+                    else:
+                        T_pt_z = jnp.zeros(())
+
+                    return None, (p_u, p_v, Pbar_z, Bpt_z, T_pt_z)
+
+                _, (P_u_z, P_v_z, Pbar_z, Bpt_z, T_pt_z) = jax.lax.scan(pt_slice_mxu, None, (C_all, log_chi))
+            else:
+                w_b4 = w_pos[None, None, :, None]
+                k_tab, lp_tab = _log_pk_table(hm, z_arr) if (is_cp or inc4) else (None, None)
+                extrap_k = hm.cosmology.extrapolate_k if is_cp else True
+
+                def pt_slice(_, xs):
+                    k1_z, k2_z, z_i, lp_z = xs
+                    k_b, kp_b = k1_z[:, None, None], k2_z[None, :, None]
+                    kr_p, kr_m = _kr_pm(k_b, kp_b, ch2_b, sh2_b)
+                    kr_both = jnp.concatenate([kr_p.ravel(), kr_m.ravel()])
+                    if is_cp:
+                        lp_2d = lp_z[:, None]
+                        p_u = _eval_pk_from_log_table(k1_z, k_tab, lp_2d, extrapolate_k=extrap_k)
+                        p_v = _eval_pk_from_log_table(k2_z, k_tab, lp_2d, extrapolate_k=extrap_k)
+                        pkr_both = jnp.reshape(
+                            _eval_pk_from_log_table(kr_both, k_tab, lp_2d, extrapolate_k=extrap_k),
+                            (2,) + kr_p.shape + (1,),
+                        )
+                    else:
+                        k_all = jnp.concatenate([k1_z, k2_z, kr_both])
+                        p_all = jnp.reshape(hm.cosmology.pk(k_all, jnp.atleast_1d(z_i), linear=True), (len(k_all), 1))
+                        p_u = p_all[:nu]
+                        p_v = p_all[nu:nu + nv]
+                        pkr_both = jnp.reshape(p_all[nu + nv:], (2,) + kr_p.shape + (1,))
+                    Pbar_z, Bpt_z, T_pt_z = _pt_trispectrum_kernels(
+                        k_b, kp_b, p_u[:, None, None, :], p_v[None, :, None, :],
+                        pkr_both[0], pkr_both[1], c_b, s_b, ch2_b, sh2_b, w_b4,
+                        need_2h=inc2, need_3h=inc3, need_4h=inc4,
+                        k_tab=k_tab, lp_tab=(lp_z[:, None] if inc4 else None),
+                    )
+                    return None, (
+                        p_u[:, 0],
+                        p_v[:, 0],
+                        (Pbar_z[:, :, 0] if inc2 else jnp.zeros(())),
+                        (Bpt_z[:, :, 0] if inc3 else jnp.zeros(())),
+                        (T_pt_z[:, :, 0] if inc4 else jnp.zeros(())),
+                    )
+
+                lp_scan = lp_tab.T if (is_cp or inc4) else jnp.zeros((nz, 1))
+                _, (P_u_z, P_v_z, Pbar_z, Bpt_z, T_pt_z) = jax.lax.scan(
+                    pt_slice, None, (k1_2d.T, k2_2d.T, z_arr, lp_scan)
+                )
+            P_u = P_u_z.T[:, None, :]
+            P_v = P_v_z.T[None, :, :]
+
+            if inc2 or inc3:
+                j_cache = {}
+                def pair_uv(ua, ub):
+                    key = (id(ua), id(ub))
+                    if key not in j_cache:
+                        val = jnp.einsum("umz,vmz,mz->uvz", ua[:, 1:, :], ub[:, 1:, :], w1)
+                        if hm.hm_consistency:
+                            val = val + c1[None, None, :] * ua[:, 0, :][:, None, :] * ub[:, 0, :][None, :, :]
+                        j_cache[key] = val
+                    return j_cache[key]
+
+                J13 = pair_uv(u1, u3)
+                J24 = pair_uv(u2, u4)
+                J14 = pair_uv(u1, u4)
+                J23 = pair_uv(u2, u3)
+
+            if inc2:
+                Pbar = jnp.moveaxis(Pbar_z, 0, -1)
+                tk_22 = Pbar * (J13 * J24 + J14 * J23)
+
+                k_cache = {}
+                def triple_uv(ua, ub, uc, swap=False):
+                    key = (id(ua), id(ub), id(uc), swap)
+                    if key not in k_cache:
+                        if not swap:
+                            val = jnp.einsum("umz,vmz,mz->uvz", ua[:, 1:, :], ub[:, 1:, :] * uc[:, 1:, :], w1)
+                            if hm.hm_consistency:
+                                val = val + c1[None, None, :] * ua[:, 0, :][:, None, :] * (ub[:, 0, :] * uc[:, 0, :])[None, :, :]
+                        else:
+                            val = jnp.einsum("umz,vmz,mz->uvz", ub[:, 1:, :] * uc[:, 1:, :], ua[:, 1:, :], w1)
+                            if hm.hm_consistency:
+                                val = val + c1[None, None, :] * (ub[:, 0, :] * uc[:, 0, :])[:, None, :] * ua[:, 0, :][None, :, :]
+                        k_cache[key] = val
+                    return k_cache[key]
+
+                K_u2 = triple_uv(u2, u3, u4, swap=False)
+                K_u1 = triple_uv(u1, u3, u4, swap=False)
+                K_v4 = triple_uv(u4, u1, u2, swap=True)
+                K_v3 = triple_uv(u3, u1, u2, swap=True)
+                tk_13 = P_u * (I1u * K_u2 + I2u * K_u1) + P_v * (I3v * K_v4 + I4v * K_v3)
+                total = total + tk_22 + tk_13
+
+            if inc3:
+                Bpt = jnp.moveaxis(Bpt_z, 0, -1)
+                tk_3h = Bpt * (I1u * I3v * J24 + I1u * I4v * J23 + I3v * I2u * J14 + I4v * I2u * J13)
+                total = total + tk_3h
+
+            if inc4:
+                T_pt = jnp.moveaxis(T_pt_z, 0, -1)
+                total = total + T_pt * I1u * I2u * I3v * I4v
+
+        return total
+
     @jax.jit
     def tk_tot(self, halo_model, k_u, k_v, z, profile1, profile2=None, profile3=None, profile4=None):
         """
@@ -1205,11 +1863,10 @@ class Tk:
             :math:`(N_u, N_v, N_z)`, where singleton dimensions are
             squeezed before return.
         """
-        t1h = self.tk_1h(halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4) if self.include_1h else 0.0
-        t2h = self.tk_2h(halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4) if self.include_2h else 0.0
-        t3h = self.tk_3h(halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4) if self.include_3h else 0.0
-        t4h = self.tk_4h(halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4) if self.include_4h else 0.0
-        return t1h + t2h + t3h + t4h
+        return self._tk_eval(
+            halo_model, k_u, k_v, z, profile1, profile2, profile3, profile4,
+            inc1=self.include_1h, inc2=self.include_2h, inc3=self.include_3h, inc4=self.include_4h,
+        )
 
 
 jax.tree_util.register_pytree_node(

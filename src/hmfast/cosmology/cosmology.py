@@ -9,7 +9,7 @@ import numpy as np
 from mcfit import TophatVar
 
 from hmfast.precision import numpy_real_dtype
-from hmfast.utils import Const, gauss_legendre_nodes_weights
+from hmfast.utils import Const, gauss_legendre_nodes_weights, _interp_uniform_axis0
 
 # Host float64. Casting Mpc**3 (~1e67) or the G*M_sun product through float32
 # overflows or loses the digits, even though the densities themselves fit.
@@ -346,9 +346,9 @@ class Cosmology:
         rho_mean_0 = self.rho_x(0.0, "matter")
         if self.ncdm_mode == "cb":
             rho_mean_0 = rho_mean_0 - self.rho_x(0.0, "neutrinos_massive")
-        M_grid = 4.0 * jnp.pi / 3.0 * rho_mean_0 * (R_grid ** 3)
-
-        ln_M = jnp.log(M_grid)
+        # Compute ln M directly so reverse-mode AD never divides cotangents by M_grid[-1] ~ 1e23
+        # (which underflows float32.tiny when backpropagating tiny observables like Cl_yy ~ 1e-16).
+        ln_M = jnp.log(4.0 * jnp.pi / 3.0 * rho_mean_0) + 3.0 * jnp.log(R_grid)
         return ln_M, sigma_grid
 
 
@@ -388,10 +388,15 @@ class Cosmology:
         z = jnp.atleast_1d(z)
 
         # σ is computed at each requested z, so only the mass is interpolated.
+        # ln_M_grid is uniform (derived from log-uniform TophatVar R_grid), so arithmetic indexing avoids binary search.
         ln_M_grid, sigma_grid = self._compute_sigma_grid(z)
-        ln_sigma = jax.vmap(lambda row: jnp.interp(jnp.log(m), ln_M_grid, row, left=jnp.nan, right=jnp.nan))(jnp.log(sigma_grid))
+        d_ln_M = jax.lax.stop_gradient((ln_M_grid[-1] - ln_M_grid[0]) / (ln_M_grid.shape[0] - 1))
+        ln_sigma = _interp_uniform_axis0(
+            jnp.log(m), ln_M_grid[0], d_ln_M, jnp.log(sigma_grid).T,
+            extrap=False, x_last=ln_M_grid[-1], left=jnp.nan, right=jnp.nan,
+        )
 
-        return jnp.squeeze(jnp.exp(ln_sigma.T))
+        return jnp.squeeze(jnp.exp(ln_sigma))
 
 
     @partial(jax.jit, static_argnums=(0,))
@@ -808,6 +813,13 @@ class Cosmology:
             dimensions get squeezed before return.
         """
         return jnp.squeeze(self._call("pk_linear" if linear else "pk_nonlinear", jnp.atleast_1d(k), jnp.atleast_1d(z)))
+
+    def _pk_2d_k(self, k_2d, z, *, linear=True):
+        """Evaluate P(k, z) for per-redshift wavenumbers ``k_2d`` of shape ``(N_l, N_z)``."""
+        return jax.vmap(
+            lambda ki, zi: jnp.atleast_1d(self.pk(ki, jnp.atleast_1d(zi), linear=linear)).flatten(),
+            in_axes=(1, 0), out_axes=1,
+        )(k_2d, jnp.atleast_1d(z))
 
 
 jax.tree_util.register_pytree_node(Cosmology, lambda obj: obj._tree_flatten(), Cosmology._tree_unflatten)

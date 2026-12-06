@@ -13,7 +13,7 @@ import numpy as np
 from hmfast.cosmology.cosmology import Cosmology
 from hmfast import data_path
 from hmfast.precision import real_dtype
-from hmfast.utils import Const, dopri5_integrate, log_interp1d_extrap
+from hmfast.utils import Const, dopri5_integrate, log_interp1d_extrap, _interp_uniform_axis0, _interp_uniform_2d
 
 
 class _NoTFUnpickler(pickle.Unpickler):
@@ -186,15 +186,33 @@ class _EmulatorSet:
         out = jnp.where((z < grid[0]) | (z > grid[-1]), jnp.nan, out)
         return self.mask(p, out)
 
-    def emulated_pk(self, key, k, z, p):
+    def _ln_pk_table(self, key, z, p):
+        """Emulated ln P(k, z) on the network's native log-uniform k grid, shape (N_k_grid, N_z)."""
         inputs = self.inputs(p)
         k_grid, pk_fac = self.k_grid()
+        ln10 = float(np.log(10.0))
+        ln_fac = jnp.asarray(np.log(pk_fac), dtype=real_dtype())
 
         def one_z(z_i):
-            pk = 10.0 ** self.network(key).predictions({**inputs, "z_pk_save_nonclass": z_i}) * pk_fac
-            return log_interp1d_extrap(k, k_grid, pk)
+            return self.network(key).predictions({**inputs, "z_pk_save_nonclass": z_i}) * ln10 + ln_fac
 
-        return self.mask(p, jax.vmap(one_z, out_axes=1)(z))
+        ln_pk = jax.vmap(one_z, out_axes=1)(z)
+        return ln_pk, k_grid
+
+    def emulated_pk(self, key, k, z, p):
+        ln_pk, k_grid = self._ln_pk_table(key, z, p)
+        lk0 = float(np.log(k_grid[0]))
+        dlk = float(np.log(k_grid[-1] / k_grid[0]) / (len(k_grid) - 1))
+        pk = jnp.exp(_interp_uniform_axis0(jnp.log(k), lk0, dlk, ln_pk, extrap=True))
+        return self.mask(p, pk)
+
+    def _emulated_pk_2d_k(self, key, k_2d, z, p):
+        """Emulated P(k, z) for per-redshift wavenumbers ``k_2d`` of shape ``(N_l, N_z)``."""
+        ln_pk, k_grid = self._ln_pk_table(key, z, p)
+        lk0 = float(np.log(k_grid[0]))
+        dlk = float(np.log(k_grid[-1] / k_grid[0]) / (len(k_grid) - 1))
+        pk = jnp.exp(_interp_uniform_2d(jnp.log(k_2d), lk0, dlk, ln_pk, extrap=True))
+        return self.mask(p, pk)
 
     # --- beyond the emulated redshifts ---
 
@@ -299,6 +317,20 @@ class _EmulatorSet:
         if not self.extrapolate_k:
             k_grid = self.k_grid()[0]
             pk = jnp.where(((k >= k_grid[0]) & (k <= k_grid[-1]))[:, None], pk, jnp.nan)
+        return pk
+
+    def pk_2d_k(self, key, k_2d, z, p):
+        """P(k_2d, z) for ``k_2d`` of shape ``(N_l, N_z)`` with the same extrapolation semantics as ``pk``."""
+        pk = self._emulated_pk_2d_k(key, k_2d, jnp.minimum(z, self.z_max_pk), p)
+        if self.extrapolate_z:
+            lnD = self.ln_growth(jnp.append(z, self.z_max_pk), p)
+            growth_ratio = jnp.where(z > self.z_max_pk, jnp.exp(lnD[:-1] - lnD[-1]), 1.0)
+            pk = pk * growth_ratio[None, :] ** 2
+        else:
+            pk = jnp.where(z[None, :] > self.z_max_pk, jnp.nan, pk)
+        if not self.extrapolate_k:
+            k_grid = self.k_grid()[0]
+            pk = jnp.where((k_2d >= k_grid[0]) & (k_2d <= k_grid[-1]), pk, jnp.nan)
         return pk
 
 
@@ -443,6 +475,10 @@ class CosmoPowerCosmology(Cosmology):
 
     def _sigma8(self, z):
         return self._squeeze_single(self._functions.on_z_bg("S8Z", jnp.atleast_1d(z), self.params))
+
+    def _pk_2d_k(self, k_2d, z, *, linear=True):
+        key = "PKL" if linear else "PKNL"
+        return self._functions.pk_2d_k(key, k_2d, jnp.atleast_1d(z), self.params)
 
     # ------------------------------------------------------------------
     # CMB angular power spectra and derived parameters

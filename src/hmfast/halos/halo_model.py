@@ -198,6 +198,38 @@ class HaloModel:
         return n_min, b1_min, b2_min
 
 
+    def _mass_grid_weights(self, z, *, need_b1=False, need_b2=False):
+        """Shared mass grid, quadrature weights, and optional consistency counterterms for ``z``.
+
+        Computes ``dndlnm`` once and only evaluates ``b1`` / ``b2`` and counterterms when needed.
+        """
+        z = jnp.atleast_1d(z)
+        logm, gl_w = gauss_legendre_nodes_weights(jnp.log(self.m_range[0]), jnp.log(self.m_range[1]), self.n_m)
+        m = jnp.exp(logm)
+        m_u = jnp.concatenate([jnp.atleast_1d(self.m_range[0]), m])
+        n_m, n_z = len(m), len(z)
+
+        dn_dlnm = jnp.reshape(self.halo_mass_function.dndlnm(self.cosmology, m, z, self.mass_def), (n_m, n_z))
+        w0 = dn_dlnm * gl_w[:, None]
+        b1 = jnp.reshape(self.halo_bias.bias(self.cosmology, m, z, self.mass_def, order=1), (n_m, n_z)) if need_b1 else None
+        b2 = jnp.reshape(self.halo_bias.bias(self.cosmology, m, z, self.mass_def, order=2), (n_m, n_z)) if need_b2 else None
+        w1 = w0 * b1 if need_b1 else None
+        w2 = w0 * b2 if need_b2 else None
+
+        if self.hm_consistency:
+            rho_mean_0 = self.cosmology.rho_x(0.0, "matter")
+            m_over_rho = ((m * 1e-12) / (rho_mean_0 * 1e-12))[:, None]
+            rho_over_m_min = (rho_mean_0 * 1e-12) / (self.m_range[0] * 1e-12)
+            I0 = jnp.sum(w0 * m_over_rho, axis=0)
+            n_min = (1.0 - I0) * rho_over_m_min
+            c0 = n_min
+            c1 = (1.0 - jnp.sum(w1 * m_over_rho, axis=0)) * rho_over_m_min if need_b1 else None
+            c2 = -jnp.sum(w2 * m_over_rho, axis=0) * rho_over_m_min if need_b2 else None
+        else:
+            c0 = c1 = c2 = None
+
+        return m_u, w0, w1, w2, c0, c1, c2
+
     @partial(jax.jit, static_argnames=("bias_order",))
     def mass_integral(self, k, z, profiles, *, bias_order=0):
         """
@@ -268,17 +300,11 @@ class HaloModel:
             raise ValueError(f"bias_order must be 0, 1 or 2, got {bias_order}.")
 
         z = jnp.atleast_1d(z)
-        logm, w = gauss_legendre_nodes_weights(jnp.log(self.m_range[0]), jnp.log(self.m_range[1]), self.n_m)
-        m = jnp.exp(logm)
-        # Profiles are also needed at m_range[0], where the counterterm point mass sits
-        m_u = jnp.concatenate([jnp.atleast_1d(self.m_range[0]), m])
-        n_m, n_z = len(m), len(z)
-
-        total_weights = jnp.reshape(self.halo_mass_function.dndlnm(self.cosmology, m, z, self.mass_def), (n_m, n_z)) * w[:, None]
-        if bias_order > 0:
-            total_weights = total_weights * jnp.reshape(
-                self.halo_bias.bias(self.cosmology, m, z, self.mass_def, order=bias_order), (n_m, n_z)
-            )
+        m_u, w0, w1, w2, c0, c1, c2 = self._mass_grid_weights(
+            z, need_b1=(bias_order == 1), need_b2=(bias_order == 2)
+        )
+        n_m, n_z = self.n_m, len(z)
+        total_weights = (w0, w1, w2)[bias_order]
 
         if shared_k and len(profiles) == 2:
             k_arr = jnp.atleast_1d(k)
@@ -291,12 +317,11 @@ class HaloModel:
         u_min, u = u[..., 0, :], u[..., 1:, :]
 
         integral = jnp.sum(u * total_weights, axis=-2)  # (..., Nz)
+        if self.hm_consistency:
+            c_min = (c0, c1, c2)[bias_order]
+            integral = integral + c_min * u_min
 
-        n_min, b1_min, b2_min = self._counter_terms(z)
-        b_min = (jnp.ones_like(n_min), b1_min, b2_min)[bias_order]
-        correction = n_min * b_min * u_min  # point mass at the lower mass limit
-
-        return jnp.squeeze(integral + self.hm_consistency * correction)
+        return jnp.squeeze(integral)
 
 
 jax.tree_util.register_pytree_node(

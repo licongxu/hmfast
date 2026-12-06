@@ -150,6 +150,26 @@ class NFWMatterProfile(MatterProfile):
         rho_mean_0 = halo_model.cosmology.rho_x(0.0, "matter")  # delta_m = rho_halo / rho_m; neutrinos stay smooth
         return jnp.squeeze(u_k * ((m * 1e-12) / (rho_mean_0 * 1e-12))[None, :, None])
 
+    def _unit_fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Unit-mass truncated NFW profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        c = jnp.reshape(halo_model.concentration.c_delta(halo_model.cosmology, m, z, mass_def=halo_model.mass_def), (len(m), len(z)))
+        r_delta = jnp.reshape(halo_model.mass_def.r_delta(halo_model.cosmology, m, z), (len(m), len(z)))
+        c_b = c[None, :, :]
+        q = k_2d[:, None, :] * (r_delta / c * (1.0 + z[None, :]))[None, :, :]
+        q_scaled = (1.0 + c_b) * q
+        Si_q, Ci_q = sici(q)
+        Si_q_scaled, Ci_q_scaled = sici(q_scaled)
+        f_nfw = 1.0 / (jnp.log1p(c_b) - c_b / (1.0 + c_b))
+        return (jnp.cos(q) * (Ci_q_scaled - Ci_q) + jnp.sin(q) * (Si_q_scaled - Si_q) - jnp.sin(c_b * q) / q_scaled) * f_nfw
+
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Mass-weighted NFW profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m = jnp.atleast_1d(m)
+        u_k = self._unit_fourier_2d_k(halo_model, k_2d, m, z)
+        rho_mean_0 = halo_model.cosmology.rho_x(0.0, "matter")
+        return u_k * ((m * 1e-12) / (rho_mean_0 * 1e-12))[None, :, None]
+
 
 jax.tree_util.register_pytree_node(
     NFWMatterProfile,

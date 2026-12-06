@@ -379,6 +379,18 @@ class B16DensityProfile(DensityProfile):
         f = jnp.reshape(self.real(halo_model_200c, x[:, None, None] * (1.0 - 1e-5) * r_com[None], m_200c, z), (len(x), len(m), len(z)))
         return jnp.squeeze(r_com**3 * hankel_transform(x, f, k[:, None, None] * r_com[None], self.x_out))
 
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space B16 profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        mass_def_200c = MassDefinition(200, "critical")
+        m_200c = jnp.reshape(mass_translator(halo_model.mass_def, mass_def_200c, halo_model.concentration)(halo_model.cosmology, m, z), (len(m), len(z)))
+        r_delta = jnp.reshape(mass_def_200c.r_delta(halo_model.cosmology, m_200c, z), (len(m), len(z)))
+        halo_model_200c = halo_model.update(mass_def=mass_def_200c)
+        r_com = r_delta * (1.0 + z)[None, :]
+        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
+        f = jnp.reshape(self.real(halo_model_200c, x[:, None, None] * (1.0 - 1e-5) * r_com[None], m_200c, z), (len(x), len(m), len(z)))
+        return (r_com**3)[None, :, :] * hankel_transform(x, f, k_2d[:, None, :] * r_com[None, :, :], self.x_out)
+
 
 jax.tree_util.register_pytree_node(
     B16DensityProfile,

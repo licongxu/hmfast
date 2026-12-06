@@ -1,6 +1,8 @@
 import jax
 import jax.numpy as jnp
 
+from hmfast.halos.profiles.profiles_2pt import _fourier_1h_2h_shared
+
 
 # -------------------------
 # Halo model power spectrum
@@ -178,6 +180,39 @@ class Pk:
     # Combined 1-halo + 2-halo term
     # ------------------------------------------------------------------
 
+    def _pk_limber_2d_k(self, halo_model, k_2d, z, profile1, profile2=None, *, include_1h=None, include_2h=None):
+        """Vectorized Limber halo-model P(k_2d, z) for ``k_2d`` (N_l, N_z), returning shape (N_l, N_z)."""
+        hm = halo_model
+        profile2 = profile2 if profile2 is not None else profile1
+        inc1 = self.include_1h if include_1h is None else include_1h
+        inc2 = self.include_2h if include_2h is None else include_2h
+        z = jnp.atleast_1d(z)
+        m_u, w0, w1, _, c0, c1, _ = hm._mass_grid_weights(z, need_b1=inc2)
+        u12, u1, u2 = _fourier_1h_2h_shared(
+            hm, profile1, profile2, k_2d, m_u, z, is_2d_k=True, need_1h=inc1, need_2h=inc2
+        )
+        p = 0.0
+        if inc1:
+            p1h = jnp.sum(u12[:, 1:, :] * w0[None, :, :], axis=1)
+            if hm.hm_consistency:
+                p1h = p1h + c0[None, :] * u12[:, 0, :]
+            mask = self.k_damp > 0
+            damping = jnp.where(mask, 1.0 - jnp.exp(-(k_2d / jnp.where(mask, self.k_damp, 1.0)) ** 2), 1.0)
+            p = p + p1h * damping
+        if inc2:
+            i1 = jnp.sum(u1[:, 1:, :] * w1[None, :, :], axis=1)
+            if hm.hm_consistency:
+                i1 = i1 + c1[None, :] * u1[:, 0, :]
+            if u2 is u1:
+                i2 = i1
+            else:
+                i2 = jnp.sum(u2[:, 1:, :] * w1[None, :, :], axis=1)
+                if hm.hm_consistency:
+                    i2 = i2 + c1[None, :] * u2[:, 0, :]
+            p_lin = hm.cosmology._pk_2d_k(k_2d, z, linear=True)
+            p = p + p_lin * i1 * i2
+        return p
+
     @jax.jit
     def pk_tot(self, halo_model, k, z, profile1, profile2=None):
         """
@@ -213,11 +248,41 @@ class Pk:
             :math:`(N_k, N_z)`, where singleton dimensions get squeezed before
             return.
         """
-        p1h = self.pk_1h(halo_model, k, z, profile1, profile2) if self.include_1h else 0.0
-        p2h = self.pk_2h(halo_model, k, z, profile1, profile2) if self.include_2h else 0.0
-        a = self.alpha_smooth
+        if not self.include_1h and not self.include_2h:
+            k_arr, z_arr = jnp.atleast_1d(k), jnp.atleast_1d(z)
+            return jnp.squeeze(jnp.zeros((len(k_arr), len(z_arr))))
+        if not self.include_2h:
+            return self.pk_1h(halo_model, k, z, profile1, profile2)
+        if not self.include_1h:
+            return self.pk_2h(halo_model, k, z, profile1, profile2)
 
-        return (p1h**a + p2h**a) ** (1.0 / a)
+        hm = halo_model
+        k_arr, z_arr = jnp.atleast_1d(k), jnp.atleast_1d(z)
+        profile2 = profile2 if profile2 is not None else profile1
+        m_u, w0, w1, _, c0, c1, _ = hm._mass_grid_weights(z_arr, need_b1=True)
+        u12, u1, u2 = _fourier_1h_2h_shared(hm, profile1, profile2, k_arr, m_u, z_arr, is_2d_k=False, need_1h=True, need_2h=True)
+
+        p1h = jnp.sum(u12[:, 1:, :] * w0[None, :, :], axis=1)
+        if hm.hm_consistency:
+            p1h = p1h + c0[None, :] * u12[:, 0, :]
+        mask = self.k_damp > 0
+        damping = jnp.where(mask, 1.0 - jnp.exp(-(k_arr / jnp.where(mask, self.k_damp, 1.0)) ** 2), 1.0)
+        p1h = p1h * damping[:, None]
+
+        i1 = jnp.sum(u1[:, 1:, :] * w1[None, :, :], axis=1)
+        if hm.hm_consistency:
+            i1 = i1 + c1[None, :] * u1[:, 0, :]
+        if u2 is u1:
+            i2 = i1
+        else:
+            i2 = jnp.sum(u2[:, 1:, :] * w1[None, :, :], axis=1)
+            if hm.hm_consistency:
+                i2 = i2 + c1[None, :] * u2[:, 0, :]
+        p_lin = jnp.reshape(hm.cosmology.pk(k_arr, z_arr, linear=True), (len(k_arr), len(z_arr)))
+        p2h = p_lin * i1 * i2
+
+        a = self.alpha_smooth
+        return jnp.squeeze((p1h**a + p2h**a) ** (1.0 / a))
 
 
 jax.tree_util.register_pytree_node(

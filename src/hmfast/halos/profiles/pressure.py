@@ -285,6 +285,20 @@ class GNFWPressureProfile(PressureProfile):
         u = hankel_transform(x, ((self.c500 * x) ** (-self.gamma) * (1 + (self.c500 * x) ** self.alpha) ** ((self.gamma - self.beta) / self.alpha))[:, None, None], k[:, None, None] * r_com[None], self.x_out)
         return jnp.squeeze(P_tilde * r_com**3 * u)
 
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space GNFW profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        h = halo_model.cosmology.H0 / 100.0
+        E = jnp.atleast_1d(halo_model.cosmology.hubble_parameter(z)) / halo_model.cosmology.H0
+        m_tilde = jnp.broadcast_to((m / self.B)[:, None], (len(m), len(z)))
+        r_tilde = jnp.reshape(halo_model.mass_def.r_delta(halo_model.cosmology, m_tilde, z), (len(m), len(z)))
+        P_tilde = self.P0 * 1.65 * (h / 0.7) ** 2 * E[None, :] ** (8 / 3) * (m_tilde * h / (0.7 * 3e14)) ** (2 / 3 + self.alpha_P) * (h / 0.7) ** self.P0_hexp
+        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
+        r_com = r_tilde * (1.0 + z)[None, :]
+        shape_1d = ((self.c500 * x) ** (-self.gamma) * (1 + (self.c500 * x) ** self.alpha) ** ((self.gamma - self.beta) / self.alpha))[:, None, None]
+        u = hankel_transform(x, shape_1d, k_2d[:, None, :] * r_com[None, :, :], self.x_out)
+        return (P_tilde * r_com**3)[None, :, :] * u
+
 
 jax.tree_util.register_pytree_node(
     GNFWPressureProfile,
@@ -636,6 +650,16 @@ class B12PressureProfile(PressureProfile):
         # sample was evaluated a ulp outside x_out and dropped on TPU.
         f = jnp.reshape(self.real(halo_model, x[:, None, None] * (1.0 - 1e-5) * r_com[None], m, z), (len(x), len(m), len(z)))
         return jnp.squeeze(r_com**3 * hankel_transform(x, f, k[:, None, None] * r_com[None], self.x_out))
+
+    def _fourier_2d_k(self, halo_model, k_2d, m, z):
+        """Fourier-space B12 profile for per-redshift wavenumbers ``k_2d`` (N_l, N_z), shape (N_l, N_m, N_z)."""
+        m, z = jnp.atleast_1d(m), jnp.atleast_1d(z)
+        mass_def_200c = MassDefinition(200, "critical")
+        m200c = jnp.reshape(mass_translator(halo_model.mass_def, mass_def_200c, halo_model.concentration)(halo_model.cosmology, m, z), (len(m), len(z)))
+        r_com = jnp.reshape(mass_def_200c.r_delta(halo_model.cosmology, m200c, z), (len(m), len(z))) * (1.0 + z)[None, :]
+        x = np.logspace(np.log10(self.x_range[0]), np.log10(self.x_range[1]), self.n_x)
+        f = jnp.reshape(self.real(halo_model, x[:, None, None] * (1.0 - 1e-5) * r_com[None], m, z), (len(x), len(m), len(z)))
+        return (r_com**3)[None, :, :] * hankel_transform(x, f, k_2d[:, None, :] * r_com[None, :, :], self.x_out)
 
 
 jax.tree_util.register_pytree_node(

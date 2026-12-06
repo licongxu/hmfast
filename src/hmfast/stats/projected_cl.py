@@ -299,43 +299,43 @@ def _limber_kernels(cosmology, pairs, ls, pk_fns, n_z):
     """Ln(z) Gauss-Legendre nodes and weights over the common range of all tracers in ``pairs``, and each
     pair's kernel product K_a K_b at its multipoles ``ls[i]``, shape (Nz, Nl_i) or (Nz, 1).
 
-    Each redshift is reduced on its own; pk_fns[i](k, z) is pair i's power spectrum, used only by
-    redshift-space distortion terms."""
+    Vectorised across all redshifts so background emulators run once per call; pk_fns[i](k, z) is
+    pair i's power spectrum, used only by redshift-space distortion terms."""
     z_range = _resolve_z_range(*(t for pair in pairs for t in pair))
     logz, z_gl_w = gauss_legendre_nodes_weights(jnp.log(z_range[0]), jnp.log(z_range[1]), n_z)
     z = jnp.exp(logz)
-
-    def slice_kernels(z_i):
-        z_arr = jnp.atleast_1d(z_i)
-        chi = jnp.atleast_1d(cosmology.angular_diameter_distance(z_i) * (1.0 + z_i))
-        products = []
-        for (tracer_a, tracer_b), l, pk_fn in zip(pairs, ls, pk_fns):
-            ka, kb = _limber_pair_kernels(cosmology, tracer_a, tracer_b, l, z_arr, chi, None, pk_fn, z_range[1])
-            products.append(jnp.squeeze(ka * kb, axis=0))
-        return products
-
-    return z, z_gl_w * z, jax.vmap(slice_kernels)(z)
+    chi = cosmology.angular_diameter_distance(z) * (1.0 + z)
+    products = []
+    for (tracer_a, tracer_b), l, pk_fn in zip(pairs, ls, pk_fns):
+        ka, kb = _limber_pair_kernels(cosmology, tracer_a, tracer_b, l, z, chi, None, pk_fn, z_range[1])
+        products.append(ka * kb)
+    return z, z_gl_w * z, products
 
 
-def _limber_cl(cosmology, tracer1, tracer2, l, z_range, n_z, pk_fn, linear_bias=False):
+def _limber_cl(cosmology, tracer1, tracer2, l, z_range, n_z, pk_fn, linear_bias=False, pk_2d_fn=None):
     """Limber Cl of pk_fn(k, z), integrated in ln(z) over z_range; l may be traced.
 
     The halo-model spectrum (linear_bias=False) is held at z_max_pk and scaled by growth above it;
-    with linear_bias, pk_fn is evaluated at every z and each tracer's bias scales its density terms."""
+    with linear_bias, pk_fn is evaluated at every z and each tracer's bias scales its density terms.
+    When ``pk_2d_fn(k_2d, z)`` is given, the full ``(N_l, N_z)`` grid is evaluated in one vectorised
+    pass instead of vmapping over ``n_z``."""
     logz, z_gl_w = gauss_legendre_nodes_weights(jnp.log(z_range[0]), jnp.log(z_range[1]), n_z)
     z = jnp.exp(logz)
     z_gl_w = z_gl_w * z  # Gauss-Legendre in ln(z); z spans orders of magnitude (e.g. to z_star)
     l = jnp.atleast_1d(l)
 
     z_eval, growth_sq = (z, jnp.ones_like(z)) if linear_bias else _halo_model_z(cosmology, z)
-
-    def get_pk_slice(zi, zi_eval):
-        chi_i = cosmology.angular_diameter_distance(zi) * (1.0 + zi)
-        ki = (l + 0.5) / chi_i
-        return jnp.atleast_1d(pk_fn(ki, jnp.atleast_1d(zi_eval))).flatten()
-
-    P_grid = jax.vmap(get_pk_slice)(z, z_eval) * growth_sq[:, None]
     chi = cosmology.angular_diameter_distance(z) * (1.0 + z)
+
+    if pk_2d_fn is not None:
+        k_2d = (l[:, None] + 0.5) / chi[None, :]
+        P_grid = pk_2d_fn(k_2d, z_eval).T * growth_sq[:, None]
+    else:
+        def get_pk_slice(chi_i, zi_eval):
+            ki = (l + 0.5) / chi_i
+            return jnp.atleast_1d(pk_fn(ki, jnp.atleast_1d(zi_eval))).flatten()
+
+        P_grid = jax.vmap(get_pk_slice)(chi, z_eval) * growth_sq[:, None]
     kernel1, kernel2 = _limber_pair_kernels(cosmology, tracer1, tracer2, l, z, chi, P_grid, pk_fn, z_range[1],
                                             linear_bias)
 
@@ -441,6 +441,11 @@ def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
             return p
         return pk_fn
 
+    def halo_pk_2d(include_1h, include_2h):
+        return lambda k_2d, z: pk._pk_limber_2d_k(
+            halo_model, k_2d, z, tracer1.profile, tracer2.profile, include_1h=include_1h, include_2h=include_2h
+        )
+
     def cl_low(l_low):
         # Only the 2-halo term goes non-Limber; the 1-halo term stays Limber at every multipole.
         out = jnp.zeros_like(jnp.atleast_1d(l_low))
@@ -450,13 +455,15 @@ def cl(pk, halo_model, l, tracer1, tracer2=None, *, n_z=100, l_limber=0.0,
                                                      mass_integral=i11, z_fid=z_fid, n_fft=n_fft, n_interp=n_interp,
                                                      bias=fftlog_bias, window=window, n_k=n_k))
         if pk.include_1h:
-            out = out + jnp.atleast_1d(_limber_cl(cosmology, tracer1, tracer2, l_low, z_range, n_z, halo_pk(True, False)))
+            out = out + jnp.atleast_1d(_limber_cl(cosmology, tracer1, tracer2, l_low, z_range, n_z,
+                                                  halo_pk(True, False), pk_2d_fn=halo_pk_2d(True, False)))
         return out
 
     return _dispatch_by_ell(
         l, l_limber, cl_low,
         lambda l_high: _limber_cl(cosmology, tracer1, tracer2, l_high, z_range, n_z,
-                                  halo_pk(pk.include_1h, pk.include_2h)),
+                                  halo_pk(pk.include_1h, pk.include_2h),
+                                  pk_2d_fn=halo_pk_2d(pk.include_1h, pk.include_2h)),
     )
 
 
@@ -545,5 +552,6 @@ def cl_linbias(cosmology, l, tracer1, tracer2=None, *, n_z=100, linear=True,
                                     z_fid=z_fid, n_fft=n_fft, n_interp=n_interp, bias=fftlog_bias, window=window,
                                     n_k=n_k),
         lambda l_high: _limber_cl(cosmology, tracer1, tracer2, l_high, z_range, n_z,
-                                  lambda k, z: cosmology.pk(k, z, linear=linear), linear_bias=True),
+                                  lambda k, z: cosmology.pk(k, z, linear=linear), linear_bias=True,
+                                  pk_2d_fn=lambda k_2d, z: cosmology._pk_2d_k(k_2d, z, linear=linear)),
     )
