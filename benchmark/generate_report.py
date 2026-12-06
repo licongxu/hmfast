@@ -124,8 +124,8 @@ def generate_latex_table(tpu_map, paper_ref, out_path):
         r"\definecolor{cOth}{HTML}{D9D9D9}",
         r"\newlength{\costw}\setlength{\costw}{24mm}",
         r"\def\costh{1.5}\def\costgap{0.45}",
-        r"\def\costhh{4.7}",
-        r"\def\costraise{6.5pt}",
+        r"\def\costhh{3.7}",
+        r"\def\costraise{9.5pt}",
         r"\newcommand{\costrow}[6]{%",
         r"  \pgfmathsetmacro\cy{-(#1)*(\costh+\costgap)}\pgfmathsetmacro\cyy{\cy+\costh}\def\cprev{0}%",
         r"  \pgfmathsetmacro\cnext{\cprev+#2}\fill[cEmu] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%",
@@ -291,7 +291,7 @@ def plot_comparison(tpu_map, paper_ref, fig_dir):
     ax.set_xlabel("Median execution time (ms, log scale — lower is faster)")
     ax.set_title("HMFast Varying-Cosmology Execution Time: CPU vs GPU vs Cloud TPU v6e-1")
     ax.grid(True, axis="x", which="both", alpha=0.25)
-    ax.legend(loc="lower right", frameon=True, facecolor="white", framealpha=0.95, fontsize=8.8)
+    ax.legend(loc="upper right", frameon=True, facecolor="white", framealpha=0.95, fontsize=8.8)
 
     fig.tight_layout()
     for ext in ("pdf", "png"):
