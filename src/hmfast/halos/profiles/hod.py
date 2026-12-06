@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 import mcfit
 from functools import partial
-from jax.scipy.special import erf
+from jax.scipy.special import erfc
 
 from hmfast.halos.profiles import HaloProfile
 from hmfast.utils import gauss_legendre_nodes_weights
@@ -167,9 +167,10 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         n_cen : array-like
             Expected number of central galaxies per halo.
         """
-        # Using attributes directly as they are now JAX-traced leaves
+        # Using attributes directly as they are now JAX-traced leaves.
+        # erfc(-x) = 1 + erf(x) avoids catastrophic cancellation in float32 for M < M_min.
         x = (jnp.log10(m) - jnp.log10(self.M_min)) / self.sigma_log10M
-        return 0.5 * (1.0 + erf(x))
+        return 0.5 * erfc(-x)
 
     @jax.jit
     def n_sat(self, halo_model, m):
@@ -297,7 +298,7 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         Nc = self.n_cen(halo_model, m)
         ng = jnp.atleast_1d(self.ng_bar(halo_model, z))
 
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         return jnp.squeeze((1 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m))
 
@@ -335,7 +336,7 @@ class Z07GalaxyHODProfile(GalaxyHODProfile):
         Nc = self.n_cen(halo_model, m)
         ng = jnp.atleast_1d(self.ng_bar(halo_model, z))
 
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         u_k = (1 / ng[None, None, :]) * (Nc[None, :, None] + Ns[None, :, None] * u_m)
         return jnp.squeeze(u_k)

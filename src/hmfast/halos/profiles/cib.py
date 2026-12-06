@@ -488,7 +488,7 @@ class S12CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         # The central galaxy is a Dirac delta at r=0, not a constant radial offset.
@@ -524,7 +524,7 @@ class S12CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         cen_term = jnp.broadcast_to((1 / (4 * jnp.pi)) * lc[None, :, :], sat_term.shape)
@@ -1009,7 +1009,7 @@ class M21CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().real(halo_model, r, m, z), (len(r), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         # The central galaxy is a Dirac delta at r=0, not a constant radial offset.
@@ -1046,7 +1046,7 @@ class M21CIBProfile(CIBProfile):
 
         ls = jnp.reshape(self.l_sat(halo_model, m, z), (len(m), len(z)))
         lc = jnp.reshape(self.l_cen(halo_model, m, z), (len(m), len(z)))
-        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * (halo_model.cosmology.rho_x(0.0, "matter") / m)[None, :, None]
+        u_m = jnp.reshape(NFWMatterProfile().fourier(halo_model, k, m, z), (len(k), len(m), len(z))) * ((halo_model.cosmology.rho_x(0.0, "matter") * 1e-12) / (m * 1e-12))[None, :, None]
 
         sat_term = (1 / (4 * jnp.pi)) * (ls[None, :, :] * u_m)
         cen_term = jnp.broadcast_to((1 / (4 * jnp.pi)) * lc[None, :, :], sat_term.shape)

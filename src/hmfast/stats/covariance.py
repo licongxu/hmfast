@@ -45,7 +45,11 @@ def _sum_from_logs(sign, log_abs, weight):
     usable = jnp.isfinite(scale)
     scale_safe = jnp.where(usable, scale, 0.0)
     acc = pairwise_sum(jnp.where(finite, sign * jnp.exp(logs - scale_safe), 0.0), axis=0)
-    total = jnp.where(usable, acc * jnp.exp(scale_safe), 0.0)
+    # Combine log(|acc|) with scale_safe before exp so a sum of ~100 sub-1e-38
+    # slices whose total is representable in float32 does not flush exp(scale_safe) to 0.
+    nonzero = usable & (acc != 0.0)
+    safe_abs = jnp.where(nonzero, jnp.abs(acc), 1.0)
+    total = jnp.where(nonzero, jnp.sign(acc) * jnp.exp(jnp.log(safe_abs) + scale_safe), 0.0)
     return jnp.where(has_nan, jnp.nan, total)
 
 
@@ -467,12 +471,12 @@ def cov_ssc(pk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
             hm, k2, z_i, tracer3.profile, tracer4.profile, include_1h=pk.include_1h, include_2h=pk.include_2h,
             needs_counterterm1=ct3, needs_counterterm2=ct4,
         ), (l2.size,))  # (N_l2,)
-        response_outer = response1[:, None] * response2[None, :]  # (N_l1, N_l2)
-
         sigma2_b_i = jnp.squeeze(sigma2_b_fn(z_i))
         volume = jnp.squeeze(hm.cosmology.comoving_volume_element(z_i))
+        # Pass response1 and response2 separately so their product (~1e-40 for tSZ)
+        # does not underflow float32 before entering log space.
         return _log_product(
-            (response_outer, kernel12[:, None], kernel34[None, :], volume, sigma2_b_i),
+            (response1[:, None], response2[None, :], kernel12[:, None], kernel34[None, :], volume, sigma2_b_i),
             extra_log=-6.0 * jnp.log(chi),
         )
 

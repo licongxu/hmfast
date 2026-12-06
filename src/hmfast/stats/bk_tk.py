@@ -64,6 +64,131 @@ def _theta_quadrature(n_theta):
     return np.cos(0.5 * np.pi * (x + 1.0)), 0.5 * w
 
 
+def _theta_half_quadrature(n_theta):
+    """Half-range Gauss-Legendre nodes on [0, pi/2] pairing theta with pi - theta.
+
+    Precomputing cos(theta), sin(theta), cos^2(theta/2) and sin^2(theta/2) in host float64
+    avoids 1 - cos^2(theta) and 1 + cos(theta) cancellation in float32 near theta = 0 or pi.
+    Works for both even and odd n_theta.
+    """
+    x, w = np.polynomial.legendre.leggauss(n_theta)
+    theta = 0.5 * np.pi * (x + 1.0)
+    n_half = (n_theta + 1) // 2
+    th = theta[:n_half]
+    w_half = w[:n_half].copy()  # 2 * 0.5 * w_i for paired nodes
+    if n_theta % 2 == 1:
+        w_half[-1] *= 0.5  # unpaired midpoint theta = pi/2
+    return (
+        jnp.asarray(np.cos(th)),
+        jnp.asarray(np.sin(th)),
+        jnp.asarray(np.cos(0.5 * th) ** 2),
+        jnp.asarray(np.sin(0.5 * th) ** 2),
+        jnp.asarray(w_half),
+    )
+
+
+def _f2_pm(rad, c_b, ch2_b, sh2_b):
+    """Exact cancellation-free F2(k_leg, |k_leg +- k_other|, mu) for paired (+c, -c).
+
+    Algebraically simplifies F2(1, sqrt(1 + r^2 +- 2rc), mu) and factors out
+    sin^2(theta/2) and cos^2(theta/2) so r = 1, theta -> 0 has zero cancellation.
+    """
+    s_sc = jnp.where(rad > 1.0, 1.0 / rad, 1.0)
+    rs = rad * s_sc
+    d_p = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * ch2_b
+    d_m = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * sh2_b
+    num_p = rs * rs * (ch2_b * (3.0 - 10.0 * c_b) / 7.0 - 0.5 * (rad - 1.0) * c_b)
+    num_m = rs * rs * (sh2_b * (3.0 + 10.0 * c_b) / 7.0 + 0.5 * (rad - 1.0) * c_b)
+    return (
+        jnp.where(d_p > 0.0, num_p / d_p, 13.0 / 28.0),
+        jnp.where(d_m > 0.0, num_m / d_m, 13.0 / 28.0),
+    )
+
+
+def _kr_pm(k_b, kp_b, ch2_b, sh2_b):
+    """Exact cancellation-free |k + k'| for paired (+c, -c) using half-angle identities."""
+    diff2 = (k_b - kp_b) ** 2
+    four_kkp = 4.0 * k_b * kp_b
+    return jnp.sqrt(diff2 + four_kkp * ch2_b), jnp.sqrt(diff2 + four_kkp * sh2_b)
+
+
+def _log_pk_table(hm, z_arr):
+    """Linear log P(k, z) tabulated on cosmology's log-uniform k grid."""
+    k_tab = np.geomspace(*hm.cosmology.k_range, hm.cosmology.n_k)
+    lp_tab = jnp.log(jnp.reshape(hm.cosmology.pk(jnp.asarray(k_tab), z_arr, linear=True), (len(k_tab), len(z_arr))))
+    return k_tab, lp_tab
+
+
+def _dlogp_pair(k_tab, lp_tab, k0, d_p, d_m, d_sum):
+    """Accurate (ln P(k0 e^{d_p}) - ln P(k0), ln P(k0 e^{d_m}) - ln P(k0), their sum).
+
+    Evaluates slopes on the uniform ln(k) grid so tiny offsets d ~ 1/r never cancel
+    against ln(k0), and combines the symmetric sum via d_sum = d_p + d_m ~ O(1/r^2).
+    """
+    n_k = len(k_tab)
+    lk_min = float(np.log(k_tab[0]))
+    dlk = float(np.log(k_tab[1] / k_tab[0]))
+    lk_tab = jnp.asarray(np.log(k_tab))
+    slopes = (lp_tab[1:] - lp_tab[:-1]) / dlk
+
+    lk_b = jnp.broadcast_to(jnp.log(k0), d_p.shape)
+    u0 = (lk_b - lk_min) / dlk
+    i0 = jnp.clip(jnp.floor(u0).astype(jnp.int32), 0, n_k - 2)
+    s0 = slopes[i0]
+    rem0 = lk_b - lk_tab[i0]
+
+    def eval_branch(delta):
+        u1 = (lk_b + delta - lk_min) / dlk
+        i1 = jnp.clip(jnp.floor(u1).astype(jnp.int32), 0, n_k - 2)
+        same = (i1 == i0)[..., None]
+        s1 = slopes[i1]
+        kink = jnp.where(
+            same,
+            0.0,
+            (lp_tab[i1] - lp_tab[i0]) + s1 * (lk_b - lk_tab[i1])[..., None] - s0 * rem0[..., None],
+        )
+        ds = jnp.where(same, 0.0, s1 - s0)
+        val = kink + s1 * delta[..., None]
+        return val, kink, ds
+
+    a, kink_p, ds_p = eval_branch(d_p)
+    b, kink_m, ds_m = eval_branch(d_m)
+    apb = kink_p + kink_m + s0 * d_sum[..., None] + ds_p * d_p[..., None] + ds_m * d_m[..., None]
+    return a, b, apb
+
+
+def _A_sym_large_r(rad, c_b, s_b):
+    """Exact rational (A(r, +c) + A(r, -c))/2 - (7/9)*r^2*(2c^2 - 1) for r > 10.
+
+    All O(r^2) and O(r) cancelling terms vanish identically by algebra, leaving an O(1)
+    expression with zero cancellation even at r = 1e4 in float32.
+    """
+    ss = 1.0 / (rad * rad)
+    y = c_b * c_b
+    s2 = s_b * s_b
+    c0 = -7.0 / 9.0 + (14.0 / 9.0) * y
+    c1 = -136.0 / 63.0 + (430.0 / 63.0) * y - (88.0 / 9.0) * y * y
+    c2 = -212.0 / 147.0 + (40.0 / 441.0) * y + (88.0 / 49.0) * y * y + (128.0 / 9.0) * y ** 3
+    c3 = 212.0 / 441.0 - (122.0 / 63.0) * y - (1336.0 / 441.0) * y * y - (1856.0 / 147.0) * y ** 3
+    c4 = 239.0 / 441.0 + (782.0 / 441.0) * y + (656.0 / 147.0) * y * y
+    dd = (1.0 - ss) ** 2 + 4.0 * ss * s2
+    return (c4 + ss * (c3 + ss * (c2 + ss * (c1 + ss * c0)))) / (dd * dd)
+
+
+def _f2_sq_EO(rad, c_b, ch2_b, sh2_b):
+    """Even and odd parts E = (f2_+^2 + f2_-^2)/2, O = (f2_+^2 - f2_-^2)/2 without cancellation for r > 10."""
+    s = 1.0 / rad
+    s2 = s * s
+    d_p = (1.0 - s) ** 2 + 4.0 * s * ch2_b
+    d_m = (1.0 - s) ** 2 + 4.0 * s * sh2_b
+    dd = d_p * d_m
+    t0 = 3.0 / 14.0 - (5.0 / 7.0) * c_b ** 2
+    t1 = 0.5 * rad * c_b
+    f_sum = (2.0 * t0 * (1.0 + s2) + 4.0 * s * c_b * t1) / dd
+    f_dif = (-4.0 * s * c_b * t0 - 2.0 * (1.0 + s2) * t1) / dd
+    return 0.25 * (f_sum ** 2 + f_dif ** 2), 0.5 * f_sum * f_dif
+
+
 @partial(jax.jit, static_argnums=2)
 def _X3(k, kp, n_theta):
     """
@@ -94,74 +219,114 @@ def _X3(k, kp, n_theta):
 
 # Shared angle-averaging helper for the Tk kernels
 
-def _kr_pkr(hm, k, kp, z_arr, cth):
-    """
-    Shared per-theta ``kr = |k + kp|`` and :math:`P_{\\mathrm{lin}}(k_r)`
-    arrays entering every angle-averaged trispectrum kernel
-    (``_Pbar_kernel``, ``_P3_kernel``, ``_P4_kernel``). Computing this once
-    and reusing it avoids repeating the (relatively expensive) emulator
-    evaluation of :math:`P_{\\mathrm{lin}}` across the 2h, 3h and 4h terms.
-
-    ``k``, ``kp`` : (Nk,), (Nkp,) independent arrays, broadcast into an
-    (Nk, Nkp) grid of pairs; ``cth`` : (N_theta,) angle nodes. Returns
-    ``(k_b, kp_b, kr, pkr)`` with ``k_b`` of shape (Nk,1,1), ``kp_b`` of
-    shape (1,Nkp,1), ``kr`` of shape (Nk,Nkp,N_theta), and ``pkr`` of
-    shape (Nk,Nkp,N_theta,Nz).
-    """
+def _kr_pkr_half(hm, k, kp, z_arr, ch2_b, sh2_b):
+    """Paired (+c, -c) cancellation-free kr and P_lin(kr) arrays for the half-range theta grid."""
     k_b, kp_b = k[:, None, None], kp[None, :, None]
-    cth = cth[None, None, :]
-    kr = _ksum(k_b, kp_b, cth)  # (Nk, Nkp, N_theta)
+    kr_p, kr_m = _kr_pm(k_b, kp_b, ch2_b, sh2_b)
     nz = len(z_arr)
-    pkr = jnp.reshape(
-        hm.cosmology.pk(kr.flatten(), z_arr, linear=True),
-        kr.shape + (nz,),
-    )
-    return k_b, kp_b, kr, pkr
+    kr_both = jnp.concatenate([kr_p.ravel(), kr_m.ravel()])
+    pkr_both = jnp.reshape(hm.cosmology.pk(kr_both, z_arr, linear=True), (2,) + kr_p.shape + (nz,))
+    return k_b, kp_b, kr_p, kr_m, pkr_both[0], pkr_both[1]
 
 
 def _tree_level_trispectrum(hm, k, kp, z_arr, n_theta):
-    """Parallelogram tree-level trispectrum, with the cancelling diagrams summed per angle.
+    """Parallelogram tree-level trispectrum, cancellation-free in both equal-k and squeezed regimes.
 
-    The ``1113`` and ``1122`` diagrams are each ~1e4 times their sum wherever one
-    leg is much larger than the other. Subtracting them after the fact loses the
-    result in float32. The weights of the angle average sum to one, so the closed
-    piece of ``X`` and ``P_4`` are accumulated inside the same sum, and only then
-    multiplied by ``P(k)^2``.
+    Pairs (+cos theta, -cos theta) on the half-range quadrature grid. For moderate ratios
+    (0.1 <= k'/k <= 10), combines the 1122 diagrams into 8 P(k_r) (P(k) F2_k + P(k') F2_p)^2
+    and factors out sin^2(theta/2) at k = k'. For squeezed ratios (k'/k > 10 or k/k' > 10),
+    replaces the O(r^2)-cancelling 1113+1122 pieces with the exact rational _A_sym_large_r
+    and the identity (e^a - 1) + (e^b - 1) = (e^{a+b} - 1) - (e^a - 1)(e^b - 1), preserving
+    full float32 precision even at r = 1e4.
     """
-    cth, wgt = _theta_quadrature(n_theta)
-    k_b, kp_b, kr, pkr = _kr_pkr(hm, k, kp, z_arr, cth)
-    r = kp[None, :] / k[:, None]
-    r_b = r[:, :, None]
-    cth_b = cth[None, None, :]
-    closed = 1.75 * (1.0 + r_b ** 2)
-    closed_inv = 1.75 * (1.0 + 1.0 / r_b ** 2)
+    c_pos, s_pos, ch2, sh2, w_pos = _theta_half_quadrature(n_theta)
+    c_b = c_pos[None, None, :]
+    s_b = s_pos[None, None, :]
+    ch2_b = ch2[None, None, :]
+    sh2_b = sh2[None, None, :]
+    w_b = w_pos[None, None, :, None]
 
-    def _intd(radius):
-        numerator = 5.0 * radius + (7.0 - 2.0 * radius ** 2) * cth_b
-        denominator = 1.0 + radius ** 2 + 2.0 * radius * cth_b
-        angular = 3.0 / 7.0 * radius + 0.5 * (1.0 + radius ** 2) * cth_b + 4.0 / 7.0 * radius * cth_b ** 2
-        return numerator / denominator * angular
-
-    alive = kr != 0.0
-    # cos(angle between a leg and k+k') from the same cosine used to build |k+k'|.
-    # Reconstructing it from the three magnitudes cancels k^2 - kr^2 in float32.
-    mu_k = jnp.where(alive, -(k_b + kp_b * cth_b) / kr, 0.0)
-    mu_p = jnp.where(alive, -(kp_b + k_b * cth_b) / kr, 0.0)
-    intd_uv = jnp.where(alive, _intd(r_b), 0.0)
-    intd_vu = jnp.where(alive, _intd(1.0 / r_b), 0.0)
-    f2_k = jnp.where(alive, _F2(k_b, kr, mu_k), 13.0 / 28.0)
-    f2_p = jnp.where(alive, _F2(kp_b, kr, mu_p), 13.0 / 28.0)
+    k_b, kp_b, kr_p, kr_m, pkr_p, pkr_m = _kr_pkr_half(hm, k, kp, z_arr, ch2_b, sh2_b)
     n_z = len(z_arr)
-    p_k = jnp.reshape(hm.cosmology.pk(k, z_arr, linear=True), (len(k), 1, n_z))
-    p_kp = jnp.reshape(hm.cosmology.pk(kp, z_arr, linear=True), (1, len(kp), n_z))
-    weight = wgt[None, None, :, None]
-    bracket_u = (4.0 / 9.0) * p_kp[:, :, None, :] * (intd_uv - closed)[..., None] + 8.0 * pkr * f2_k[..., None] ** 2
-    bracket_v = (4.0 / 9.0) * p_k[:, :, None, :] * (intd_vu - closed_inv)[..., None] + 8.0 * pkr * f2_p[..., None] ** 2
-    bracket_x = 16.0 * pkr * (f2_k * f2_p)[..., None]
-    acc_u = pairwise_sum(weight * bracket_u, axis=2)
-    acc_v = pairwise_sum(weight * bracket_v, axis=2)
-    acc_x = pairwise_sum(weight * bracket_x, axis=2)
-    return p_k ** 2 * acc_u + p_kp ** 2 * acc_v + p_k * p_kp * acc_x
+    pk = jnp.reshape(hm.cosmology.pk(k, z_arr, linear=True), (len(k), 1, 1, n_z))
+    pkp = jnp.reshape(hm.cosmology.pk(kp, z_arr, linear=True), (1, len(kp), 1, n_z))
+
+    r_b = kp_b / k_b
+    ri_b = k_b / kp_b
+    f2k_p, f2k_m = _f2_pm(r_b, c_b, ch2_b, sh2_b)
+    f2p_p, f2p_m = _f2_pm(ri_b, c_b, ch2_b, sh2_b)
+
+    def intd_minus_closed_pm(rad):
+        s_sc = jnp.where(rad > 1.0, 1.0 / rad, 1.0)
+        rs = rad * s_sc
+        d_p = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * ch2_b
+        d_m = (s_sc - rs) ** 2 + 4.0 * s_sc * rs * sh2_b
+        num_p = (5.0 * rad + (7.0 - 2.0 * rad * rad) * c_b) * s_sc
+        ang_p = ((3.0 / 7.0) * rad + 0.5 * (1.0 + rad * rad) * c_b + (4.0 / 7.0) * rad * c_b * c_b) * s_sc
+        num_m = ((rad - 1.0) * (2.0 * rad + 7.0) + 2.0 * (7.0 - 2.0 * rad * rad) * sh2_b) * s_sc
+        ang_m = (-0.5 * (rad - 1.0) ** 2 + sh2_b * (1.0 + rad * rad - (16.0 / 7.0) * rad * (1.0 - sh2_b))) * s_sc
+        i_p = jnp.where(d_p > 0.0, num_p * ang_p / d_p, 0.0)
+        i_m = jnp.where(d_m > 0.0, num_m * ang_m / d_m, 0.0)
+        return 0.5 * (i_p + i_m) - 1.75 * (1.0 + rad * rad)
+
+    ic_u = intd_minus_closed_pm(r_b)[..., None]
+    ic_v = intd_minus_closed_pm(ri_b)[..., None]
+
+    # Moderate-ratio form (exact cancellation-free through r = 1)
+    t_direct = (
+        pk ** 2 * (4.0 / 9.0) * pkp * ic_u
+        + pkp ** 2 * (4.0 / 9.0) * pk * ic_v
+        + 4.0 * (
+            pkr_p * (pk * f2k_p[..., None] + pkp * f2p_p[..., None]) ** 2
+            + pkr_m * (pk * f2k_m[..., None] + pkp * f2p_m[..., None]) ** 2
+        )
+    )
+
+    # Squeezed-ratio form (r > 10 or 1/r > 10): exact rational A_sym + compensated expm1 sum
+    k_tab, lp_tab = _log_pk_table(hm, z_arr)
+
+    def exact_deltas(m_ratio):
+        m = jnp.minimum(m_ratio, 0.5)
+        m2 = m * m
+        dp = 0.5 * jnp.log1p(m * (m + 2.0 * c_b))
+        dm = 0.5 * jnp.log1p(m * (m - 2.0 * c_b))
+        dsum = 0.5 * jnp.log1p(m2 * (2.0 * (1.0 - 2.0 * c_b ** 2) + m2))
+        return dp, dm, dsum
+
+    r_u_safe = jnp.where(r_b > 10.0, r_b, 20.0)
+    dp_u, dm_u, dsum_u = exact_deltas(ri_b)
+    a_u, b_u, apb_u = _dlogp_pair(k_tab, lp_tab, kp[None, :, None], dp_u, dm_u, dsum_u)
+    Eu, Ou = _f2_sq_EO(r_u_safe, c_b, ch2_b, sh2_b)
+    ep_u, em_u = jnp.expm1(a_u), jnp.expm1(b_u)
+    bu_sq = pkp * (
+        _A_sym_large_r(r_u_safe, c_b, s_b)[..., None]
+        + 4.0 * ((jnp.expm1(apb_u) - ep_u * em_u) * Eu[..., None] + (ep_u - em_u) * Ou[..., None])
+    )
+    t_sq_u = (
+        pk ** 2 * bu_sq
+        + pkp ** 2 * ((4.0 / 9.0) * pk * ic_v + 4.0 * (pkr_p * f2p_p[..., None] ** 2 + pkr_m * f2p_m[..., None] ** 2))
+        + 8.0 * pk * pkp * (pkr_p * (f2k_p * f2p_p)[..., None] + pkr_m * (f2k_m * f2p_m)[..., None])
+    )
+
+    r_v_safe = jnp.where(ri_b > 10.0, ri_b, 20.0)
+    dp_v, dm_v, dsum_v = exact_deltas(r_b)
+    a_v, b_v, apb_v = _dlogp_pair(k_tab, lp_tab, k[:, None, None], dp_v, dm_v, dsum_v)
+    Ev, Ov = _f2_sq_EO(r_v_safe, c_b, ch2_b, sh2_b)
+    ep_v, em_v = jnp.expm1(a_v), jnp.expm1(b_v)
+    bv_sq = pk * (
+        _A_sym_large_r(r_v_safe, c_b, s_b)[..., None]
+        + 4.0 * ((jnp.expm1(apb_v) - ep_v * em_v) * Ev[..., None] + (ep_v - em_v) * Ov[..., None])
+    )
+    t_sq_v = (
+        pkp ** 2 * bv_sq
+        + pk ** 2 * ((4.0 / 9.0) * pkp * ic_u + 4.0 * (pkr_p * f2k_p[..., None] ** 2 + pkr_m * f2k_m[..., None] ** 2))
+        + 8.0 * pk * pkp * (pkr_p * (f2k_p * f2p_p)[..., None] + pkr_m * (f2k_m * f2p_m)[..., None])
+    )
+
+    sq_u = (r_b > 10.0)[..., None]
+    sq_v = (ri_b > 10.0)[..., None]
+    integrand = jnp.where(sq_u, t_sq_u, jnp.where(sq_v, t_sq_v, t_direct))
+    return jnp.sum(w_b * integrand, axis=2)
 
 
 # -------------------------
@@ -692,10 +857,10 @@ class Tk:
         (Nk, Nkp, Nz) array, not squeezed -- this is only ever used as an
         internal building block of ``tk_2h``.
         """
-        cth, wgt = _theta_quadrature(self.n_theta)
-        _, _, _, pkr = _kr_pkr(hm, k, kp, z_arr, cth)
-        wgt = wgt[None, None, :, None]
-        return pairwise_sum(pkr * wgt, axis=2)
+        _, _, ch2, sh2, w_pos = _theta_half_quadrature(self.n_theta)
+        _, _, _, _, pkr_p, pkr_m = _kr_pkr_half(hm, k, kp, z_arr, ch2[None, None, :], sh2[None, None, :])
+        w_b = (0.5 * w_pos)[None, None, :, None]
+        return jnp.sum((pkr_p + pkr_m) * w_b, axis=2)
 
     @jax.jit
     def tk_2h(self, halo_model, k_u, k_v, z, profile1, profile2=None, profile3=None, profile4=None):
@@ -807,15 +972,12 @@ class Tk:
         (Nk, Nkp, Nz) array, not squeezed -- this is only ever used as an
         internal building block of ``tk_3h``.
         """
-        cth, wgt = _theta_quadrature(self.n_theta)
-        k_b, kp_b, kr, pkr = _kr_pkr(hm, k, kp, z_arr, cth)
-        cth_b = cth[None, None, :]
-        alive = kr != 0.0
-        # Same cosine that built |k+kp|. The three-magnitude formula cancels in float32.
-        mu_k = jnp.where(alive, -(k_b + kp_b * cth_b) / kr, 0.0)
-        f2_kkp = jnp.where(alive, _F2(k_b, kr, mu_k), 13.0 / 28.0)
-        terms = pkr * (f2_kkp * wgt[None, None, :])[..., None]
-        return pairwise_sum(terms, axis=2)
+        c_pos, _, ch2, sh2, w_pos = _theta_half_quadrature(self.n_theta)
+        c_b, ch2_b, sh2_b = c_pos[None, None, :], ch2[None, None, :], sh2[None, None, :]
+        k_b, kp_b, _, _, pkr_p, pkr_m = _kr_pkr_half(hm, k, kp, z_arr, ch2_b, sh2_b)
+        f2_p, f2_m = _f2_pm(kp_b / k_b, c_b, ch2_b, sh2_b)
+        w_b = (0.5 * w_pos)[None, None, :, None]
+        return jnp.sum((pkr_p * f2_p[..., None] + pkr_m * f2_m[..., None]) * w_b, axis=2)
 
     def _Bpt_kernel(self, hm, k, kp, z_arr):
         """
@@ -930,20 +1092,14 @@ class Tk:
         (Nk, Nkp, Nz), not squeezed -- this is only ever used as an
         internal building block of ``tk_4h``.
         """
-        cth, wgt = _theta_quadrature(self.n_theta)
-        k_b, kp_b, kr, pkr = _kr_pkr(hm, k, kp, z_arr, cth)
-        cth_b = cth[None, None, :]
-        wgt = wgt[None, None, :]
-        alive = kr != 0.0
-        mu_k = jnp.where(alive, -(k_b + kp_b * cth_b) / kr, 0.0)
-        mu_p = jnp.where(alive, -(kp_b + k_b * cth_b) / kr, 0.0)
-
-        # F2 between leg k (or kp) and the internal propagator kr.
-        f2_kkp = jnp.where(alive, _F2(k_b, kr, mu_k), 13.0 / 28.0)
-        f2_kpk = jnp.where(alive, _F2(kp_b, kr, mu_p), 13.0 / 28.0)
-
-        P4A = pairwise_sum(pkr * (f2_kkp ** 2 * wgt)[..., None], axis=2)
-        P4X = pairwise_sum(pkr * (f2_kkp * f2_kpk * wgt)[..., None], axis=2)
+        c_pos, _, ch2, sh2, w_pos = _theta_half_quadrature(self.n_theta)
+        c_b, ch2_b, sh2_b = c_pos[None, None, :], ch2[None, None, :], sh2[None, None, :]
+        k_b, kp_b, _, _, pkr_p, pkr_m = _kr_pkr_half(hm, k, kp, z_arr, ch2_b, sh2_b)
+        f2k_p, f2k_m = _f2_pm(kp_b / k_b, c_b, ch2_b, sh2_b)
+        f2p_p, f2p_m = _f2_pm(k_b / kp_b, c_b, ch2_b, sh2_b)
+        w_b = (0.5 * w_pos)[None, None, :, None]
+        P4A = jnp.sum((pkr_p * (f2k_p ** 2)[..., None] + pkr_m * (f2k_m ** 2)[..., None]) * w_b, axis=2)
+        P4X = jnp.sum((pkr_p * (f2k_p * f2p_p)[..., None] + pkr_m * (f2k_m * f2p_m)[..., None]) * w_b, axis=2)
         return P4A, P4X
 
     @jax.jit

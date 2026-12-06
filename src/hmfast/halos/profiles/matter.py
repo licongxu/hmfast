@@ -104,7 +104,7 @@ class NFWMatterProfile(MatterProfile):
         u_r = jnp.where(jnp.isnan(x) | jnp.isnan(c[None, :, :]) | (x <= c[None, :, :]), u_r, 0.0)
 
         rho_mean_0 = halo_model.cosmology.rho_x(0.0, "matter")  # delta_m = rho_halo / rho_m; neutrinos stay smooth
-        return jnp.squeeze((m[:, None] / rho_mean_0)[None, :, :] * u_r)
+        return jnp.squeeze(((m * 1e-12) / (rho_mean_0 * 1e-12))[None, :, None] * u_r)
 
 
     @jax.jit
@@ -148,7 +148,7 @@ class NFWMatterProfile(MatterProfile):
         u_k = (jnp.cos(q) * (Ci_q_scaled - Ci_q) + jnp.sin(q) * (Si_q_scaled - Si_q) - jnp.sin(c_b * q) / q_scaled) * f_nfw
 
         rho_mean_0 = halo_model.cosmology.rho_x(0.0, "matter")  # delta_m = rho_halo / rho_m; neutrinos stay smooth
-        return jnp.squeeze(u_k * (m / rho_mean_0)[None, :, None])
+        return jnp.squeeze(u_k * ((m * 1e-12) / (rho_mean_0 * 1e-12))[None, :, None])
 
 
 jax.tree_util.register_pytree_node(

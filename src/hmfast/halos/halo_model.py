@@ -176,7 +176,7 @@ class HaloModel:
         z = jnp.atleast_1d(z)
         # Same density as the matter profile, so the 2-halo term recovers P_lin on large scales.
         rho_mean_0 = self.cosmology.rho_x(0.0, "matter")
-        m_over_rho_mean = (m / rho_mean_0)[:, None]  # (Nm, 1)
+        m_over_rho_mean = ((m * 1e-12) / (rho_mean_0 * 1e-12))[:, None]  # (Nm, 1)
     
     
         # Public HMF and bias interfaces use physical masses.
@@ -189,11 +189,11 @@ class HaloModel:
         I1 = jnp.sum(b1 * dn_dlnm * m_over_rho_mean * gl_w[:, None], axis=0)
         I2 = jnp.sum(b2 * dn_dlnm * m_over_rho_mean * gl_w[:, None], axis=0)
     
-        # Apply formulas
-        m_min = self.m_range[0]
-        n_min =  (1.0 - I0) * rho_mean_0 / m_min
-        b1_min = (1.0 - I1) * rho_mean_0 / m_min / n_min
-        b2_min = -I2 * rho_mean_0 / m_min / n_min
+        # Apply formulas (scaled by 1e-12 so reverse-mode AD never divides by m_min^2 ~ 1e20)
+        rho_over_m_min = (rho_mean_0 * 1e-12) / (self.m_range[0] * 1e-12)
+        n_min = (1.0 - I0) * rho_over_m_min
+        b1_min = (1.0 - I1) * rho_over_m_min / n_min
+        b2_min = -I2 * rho_over_m_min / n_min
     
         return n_min, b1_min, b2_min
 

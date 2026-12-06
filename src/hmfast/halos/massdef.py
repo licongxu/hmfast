@@ -169,7 +169,10 @@ class MassDefinition:
 		if reference == "mean":
 			rho_ref *= cosmology.omega_m(z)
 
-		return jnp.squeeze((3.0 * m / (4.0 * jnp.pi * delta * rho_ref)) ** (1.0 / 3.0))
+		# Scale mass and density by 1e-12 so the denominator stays O(1) and never
+		# squares to ~1e29 in reverse-mode AD (which flushes float32 cotangents
+		# from small observables such as C_ell^yy ~ 1e-16 to zero).
+		return jnp.squeeze(((3.0 / (4.0 * jnp.pi * delta)) * ((m * 1e-12) / (rho_ref * 1e-12))) ** (1.0 / 3.0))
 
 
 jax.tree_util.register_pytree_node(
