@@ -1,0 +1,1697 @@
+% mnras_template.tex 
+%
+% LaTeX template for creating an MNRAS paper
+%
+% v3.3 released April 2024
+% (version numbers match those of mnras.cls)
+%
+% Copyright (C) Royal Astronomical Society 2015
+% Authors:
+% Keith T. Smith (Royal Astronomical Society)
+
+% Change log
+%
+% v3.3 April 2024
+%   Updated \pubyear to print the current year automatically
+% v3.2 July 2023
+%	Updated guidance on use of amssymb package
+% v3.0 May 2015
+%    Renamed to match the new package name
+%    Version number matches mnras.cls
+%    A few minor tweaks to wording
+% v1.0 September 2013
+%    Beta testing only - never publicly released
+%    First version: a simple (ish) template for creating an MNRAS paper
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Basic setup. Most papers should leave these options alone.
+\documentclass[fleqn,usenatbib]{mnras}
+
+% MNRAS is set in Times font. If you don't have this installed (most LaTeX
+% installations will be fine) or prefer the old Computer Modern fonts, comment
+% out the following line
+\usepackage{newtxtext,newtxmath}
+% Depending on your LaTeX fonts installation, you might get better results with one of these:
+%\usepackage{mathptmx}
+%\usepackage{txfonts}
+
+% Use vector fonts, so it zooms properly in on-screen viewing software
+% Don't change these lines unless you know what you are doing
+\usepackage[T1]{fontenc}
+
+% Allow "Thomas van Noord" and "Simon de Laguarde" and alike to be sorted by "N" and "L" etc. in the bibliography.
+% Write the name in the bibliography as "\VAN{Noord}{Van}{van} Noord, Thomas"
+\DeclareRobustCommand{\VAN}[3]{#2}
+\let\VANthebibliography\thebibliography
+\def\thebibliography{\DeclareRobustCommand{\VAN}[3]{##3}\VANthebibliography}
+
+
+%%%%% AUTHORS - PLACE YOUR OWN PACKAGES HERE %%%%%
+
+
+\newcommand{\BB}[1]{{\color{red} #1}}
+\definecolor{pjgreen}{RGB}{0,128,80}
+\newcommand{\PJ}[1]{{\color{purple} #1}}
+
+% Only include extra packages if you really need them. Avoid using amssymb if newtxmath is enabled, as these packages can cause conflicts. newtxmatch covers the same math symbols while producing a consistent Times New Roman font. Common packages are:
+\usepackage[normalem]{ulem}
+\usepackage{graphicx}	% Including figure files
+\usepackage{amsmath}	% Advanced maths commands
+\usepackage{color}
+\usepackage{booktabs}
+\usepackage[table]{xcolor}
+\usepackage{amssymb}
+\usepackage{tikz}
+\usepackage{tabularx}
+\usetikzlibrary{shapes.geometric, arrows.meta, fit, backgrounds, positioning}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%% AUTHORS - PLACE YOUR OWN COMMANDS HERE %%%%%
+
+% Please keep new commands to a minimum, and use \newcommand not \def to avoid
+% overwriting existing commands. Example:
+%\newcommand{\pcm}{\,cm$^{-2}$}	% per cm-squared
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%%%% TITLE PAGE %%%%%%%%%%%%%%%%%%%
+
+% Title of the paper, and the short title which is used in the headers.
+% Keep the title short and informative.
+\title[HMFast]{HMFast: A Differentiable and JAX-Accelerated Library for Cosmological and Halo-Model Predictions}
+
+% The list of authors, and the short list which is used in the headers.
+% If you need two or more lines of authors, add an extra line using \newauthor
+\author[P. Janulewicz et al.]{
+Patrick Janulewicz,$^{1,2}$\thanks{E-mail: pj407@cam.ac.uk}
+Licong Xu,$^{2,3}$  
+Boris Bolliet$^{1,2}$
+\\
+% List of institutions
+$^{1}$Department of Physics, University of Cambridge, Cambridge, United Kingdom\\
+$^{2}$Kavli Institute for Cosmology, University of Cambridge, Cambridge, United Kingdom\\
+$^{3}$Institute of Astronomy, University of Cambridge, Cambridge, United Kingdom
+}
+
+% These dates will be filled out by the publisher
+\date{Accepted XXX. Received YYY; in original form ZZZ}
+
+% Prints the current year, for the copyright statements etc. To achieve a fixed year, replace the expression with a number. 
+\pubyear{\the\year{}}
+
+% Don't change these lines
+\begin{document}
+\label{firstpage}
+\pagerange{\pageref{firstpage}--\pageref{lastpage}}
+\maketitle
+
+% Abstract of the paper
+\begin{abstract}
+
+We present HMFast, a JAX-native, fully differentiable Python library for fast theoretical predictions of cosmological observables. HMFast combines high-accuracy emulators for $\Lambda \mathrm{CDM}$ and extended cosmologies with a modular halo model in which mass definitions, mass functions, bias, concentration-mass relations, and halo profiles can be freely interchanged. With these ingredients, HMFast computes three-dimensional power spectra and their projections into angular power spectra within or beyond the Limber approximation, for a variety of tracers including galaxy clustering, galaxy and CMB lensing, the cosmic infrared background, and the thermal and kinetic Sunyaev-Zeldovich effects. The code also supports correlation functions, covariances, and higher-order statistics such as bispectra and trispectra. All outputs are differentiable with respect to cosmological and astrophysical parameters and are validated to high accuracy against established codes. On a single GPU, Limber-approximated angular power spectra, converged to better than 0.1\% precision over 100 multipoles, can be computed in roughly one millisecond after compilation. We demonstrate the library's ability to perform real inference problems by reproducing constraints \PJ{from a 3$\times$2pt analysis of galaxy clustering and weak lensing from the Dark Energy Survey, requiring about $0.6$ GPU-hours compared to $950$ CPU core-hours with the public pipeline, and from the thermal Sunyaev-Zeldovich power spectrum from Planck data in only 2 minutes}. HMFast is entirely open source and available at \hyperlink{https://github.com/hmfast/hmfast}{https://github.com/hmfast/hmfast}. 
+
+\end{abstract}
+
+% Include between one and six keywords.
+\begin{keywords}
+software: public release -- cosmology: theory -- methods: numerical --  methods: statistical -- cosmic background radiation -- large-scale structure of Universe
+\end{keywords}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%% BODY OF PAPER %%%%%%%%%%%%%%%%%%
+\section{Introduction}
+
+
+
+Modern cosmology is entering an era of unprecedented data volume and observational precision. Surveys such as the Vera C. Rubin Observatory \citep{lsst}, the Dark Energy Spectroscopic Instrument \citep[][]{desi} and Euclid \citep{euclid} are obtaining increasingly detailed, wide-field maps of the large-scale structure (LSS) of the universe. Meanwhile, experiments such as the Simons Observatory \citep[][]{simons_observatory_ade_2019}, the Atacama Cosmology Telescope \citep[ACT;][]{act_thornton_2016} and the South Pole Telescope \citep[][]{spt_sobrin_2022} are probing the cosmic microwave background (CMB) with enhanced sensitivity and resolution. 
+
+
+
+Together, these studies map overlapping cosmic volumes through distinct regimes. While LSS surveys measure galaxy clustering and weak lensing, constraining the expansion history, growth of structure, and the potential evolution of dark energy \citep[e.g.][]{kids_wright_2025,desi_dr2_karim_2025}, primary anisotropies in the CMB provide a clean snapshot of the early universe, against which late-time measurements can be compared \citep[e.g.][]{act_dr6_thibaut_2025, spt3g_dr1_camphuis_2026}. Beyond the primary signal, these CMB measurements also probe late-time structure through CMB lensing and the thermal and kinetic Sunyaev-Zeldovich effects (tSZ and kSZ), which trace the projected mass, electron pressure, and electron momentum, respectively, as well as dust emission from star-forming galaxies through the cosmic infrared background (CIB). Auto-correlations of each of these probes can constrain both the cosmology and astrophysics of its tracer, such as baryonic feedback for weak lensing, or gas pressure for tSZ, which are often degenerate. Cross-correlations between these tracers help break these degeneracies. For instance, cross-correlating galaxies with CMB lensing constrains primordial non-Gaussianity through scale-dependent bias \citep{fnl_bermejo_climent_2025}, while cross-correlating the tSZ and kSZ effects with galaxies or weak lensing constrains the baryonic feedback that suppresses matter clustering on small scales \citep[e.g.][]{ksz_gal_hadzhiyska_2025,pandey_2025_desy3_actdr6}. 
+
+Exploiting these measurements, however, requires accurate modelling of baryonic physics, which remains a notable challenge. Processes such as star formation, gas thermodynamics, and, in particular, feedback from active galactic nuclei redistribute matter on small scales in ways that are not yet fully understood \citep{baronic_feedback_chisari_2019}. Hydrodynamical simulations provide the most complete way of modelling these processes, though differing treatments of feedback cause them to disagree \citep[e.g.][]{feedback_salcido_2023,flamingo_feedback_schaller_2025}, and they are prohibitively expensive to use in inference. The halo model \citep[e.g.][]{cooray_sheth_2002, asgari_2023} offers an alternative, providing a unified framework to model the properties of halos and their profiles across different observables. Its computational efficiency makes it suitable for use in challenging inference problems, where uncertainties in baryonic physics and other systematics can be marginalised over. 
+
+
+
+%\textcolor{red}{Talk about kids survey, make sure to not imply that H0 tension is caused by baryons, see angus wright kids. Name DES, kids, planck, tsz data. Need to talk about tsz and tensions, also talk about fNL and ksz based estimators; we measure fNL degenerate with taue, rhoe, also need to mention cross correlations, and a paragraph on hydrosims.}
+
+Several codes have been developed to model these observables, such as \texttt{class\_sz} \citep{class_sz_i, class_sz_ii}, \texttt{hmvec} \citep{hmvec_code}, and the Core Cosmology Library \citep[][hereafter \texttt{CCL}]{ccl_software}. These often build on Boltzmann solvers such as CAMB \citep{camb} and CLASS \citep{class_i, class_ii}, which predict background expansion and the linear matter power spectrum by solving the Einstein-Boltzmann equations \citep[e.g.][]{ma_bertschinger_1995, cmbfast_seljak_zaldarriaga_1996}. Predictions for the linear matter power spectrum can then extended to non-linear scales via fitting formulas such as Halofit \citep{halofit_smith_2003}, augmented halo models such as HMCode \citep{hmcode_2015, hmcode_2020}, and emulators such as BACCO \citep{bacco}, all calibrated on simulations, while dedicated frameworks such as \texttt{Colossus} \citep{colossus_code, colossus_paper} and \texttt{halomod} \citep{halomod_murray_2021}, model halo abundance, profiles, and clustering. These tools can then be embedded into inference packages such as CosmoSIS \citep{cosmosis_zuntz_2015}, MontePython \citep{montepython3_2019}, and Cobaya \citep{cobaya_code_2019,cobaya_paper_2021}, which compare theoretical predictions to measurements, often requiring thousands or millions of evaluations. 
+
+
+%Several tools have been developed by the community to model these predictions, each optimised for specific applications. Among the most foundational are Boltzmann solvers such as CAMB \citep{camb} and CLASS \citep{class_i, class_ii}, which predict background expansion and the linear matter power spectrum by solving the Einstein-Boltzmann equations, building on earlier developments in cosmological perturbation theory and CMB anisotropy calculations \citep[e.g.][]{ma_bertschinger_1995, cmbfast_seljak_zaldarriaga_1996}. To extend predictions to non-linear scales, the matter power spectrum can be modelled by fitting formulas such as Halofit \citep{halofit_smith_2003}, augmented halo models such as HMCode \citep{hmcode_2015, hmcode_2020}, and emulators such as BACCO \citep{bacco}, all calibrated on simulations. To model halo structure and behaviour, codes such as \texttt{Colossus} \citep{colossus_code, colossus_paper} and \texttt{halomod} \citep{halomod_murray_2021} compute halo abundance, profiles, and clustering. Finally, libraries such as \texttt{class\_sz} \citep{class_sz_i, class_sz_ii}, \texttt{hmvec} \citep{hmvec_code}, and the Core Cosmology Library \citep[][hereafter \texttt{CCL}]{ccl_software} translate these underlying models into broad survey observables such as angular power spectra, while accounting for different matter tracers and baryonic physics. These tools can then be embedded into inference packages such as CosmoSIS \citep{cosmosis_zuntz_2015}, MontePython \citep{montepython3_2019}, and Cobaya \citep{cobaya_code_2019,cobaya_paper_2021}, which compare theoretical predictions to measurements to obtain posterior constraints and test competing models, often requiring thousands or millions of evaluations. 
+
+
+
+Traditionally, cosmology codes have been optimised for central processing units (CPUs), gaining performance through careful low-level implementation and parallelisation across cores. However, a new paradigm of differentiable programming is emerging, driven by libraries such as JAX \citep{jax}, which provides NumPy- and SciPy-like functionality with key computational advantages. These include hardware acceleration from graphics and tensor processing units (GPUs and TPUs), native parallelisation, just-in-time (JIT) compilation, which traces a function in its first execution and allows subsequent evaluations to be computed substantially faster, and automatic differentiation, which provides exact gradients alongside standard output. The paradigm therefore excels at computationally intensive tasks requiring repeated evaluations, such as inference, while fast and exact derivatives enable gradient-based sampling, including Hamiltonian Monte Carlo (HMC) or the No-U-Turn Sampler \citep[NUTS;][]{nuts_mcmc}, which scale substantially better with dimensionality than random-walk Metropolis sampling \citep{beskos_2013_hmc}. Several differentiable libraries have been written, ranging from Boltzmann solvers such as Disco-DJ \citep{disco_dj_i} and ABCMB \citep{abcmb_zhou_2026}, halo predictions such as \texttt{halox} \citep{halox}, and non-Limber projection algorithms such as $\texttt{SwiftC}_\ell$ \citep{swiftcl_reymond_2026} and \texttt{blast.jl} \citep{blastjl_chiarenza_2024,blastjl_chiarenza_2026}. Furthermore, libraries such as \texttt{jax-cosmo} \citep{jax_cosmo} and \texttt{GODMAX} \citep{godmax} provide differentiable pipelines for weak lensing and galaxy clustering, as well as modelling gas thermodynamics, respectively.  
+
+%\BB{Dont forget exhaustive literature review on class\_sz}
+
+In this work, we present HMFast, a differentiable, JAX-native library for predictions ranging from background cosmology and halo properties to auto- and cross-spectra, higher-order statistics, and covariances for wide range of tracers. HMFast is designed as a successor to \texttt{class\_sz}, which has been used in a broad range of analyses. These include cosmological constraints from the tSZ power spectrum \citep{tsz_bolliet_2018}, measurements of CMB lensing and its correlation with galaxies \citep{actdr6_qu_2024,cmb_lensing_qu_2026}, gas profiles from the kSZ effect \citep{ksz_hadzhiyska_2026}, the detection of the CMB lensing--galaxy bispectrum \citep{farren_2023_bispectrum}, the tSZ contribution to covariance of ACT CMB power spectra \citep{act_dr6_thibaut_2025}, and constraints on early dark energy \citep{act_ede_qu_2024}. HMFast implements and expands this framework in a fully differentiable manner, basing its cosmology on neural network emulators that match Boltzmann solvers for $\Lambda \mathrm{CDM}$ and extended cosmologies to subpercent accuracy in a fraction of the compute time. To our knowledge, it is the first differentiable library to combine this breadth of tracers with halo-model power spectra, bispectra, and trispectra for arbitrary tracer combinations, while allowing the cosmology, halo model components, and tracers to be freely customised or interchanged.
+
+% HMFast is designed as a successor to \texttt{class\_sz}, implementing and expanding its halo model framework and tracers in a differentiable manner, and adopts an API, modular interface, and covariance pipeline inspired by \texttt{CCL}. The library computes cosmological predictions using neural network emulators built within CosmoPower \citep{cosmopower_emus} and performs integral transforms, namely Hankel transforms and top-hat window integrals, using the FFTLog algorithm as implemented in \textsc{mcfit} \citep{mcfit}. It allows users to input custom cosmologies and to freely interchange halo model components such as mass functions, bias, profiles, and more. These can then be used to model 3D and angular power spectra and their correlation functions, higher-order statistics, and covariances, including cross-correlation for all featured probes.  
+
+
+This manuscript presents the first public release of HMFast (v0.3.0) and is organised as follows. We describe how HMFast computes cosmological quantities in Section \ref{sec:emus_and_cosmo}, its implementation of the halo model and constituent ingredients in Section \ref{sec:halo_model}, and the supported halo profiles in Section \ref{sec:halo_profiles}. We then describe three-dimensional summary statistics such as halo model power spectra, bispectra, and trispectra in Section \ref{sec:3d_stats}, as well as their projected counterparts such as angular power spectra and supported tracers in Section \ref{sec:projected_stats}. In Section \ref{sec:performance}, we present the code's execution times, profile its computational performance, and demonstrate its ability to compute accurate gradients. In Section \ref{sec:applications}, we illustrate key use cases by reproducing established analyses. Finally we summarise this work and conclude in Section \ref{sec:conclusions}.
+
+
+
+\section{Cosmology}\label{sec:emus_and_cosmo}
+
+
+
+Most of the HMFast pipeline, which we illustrate in Figure \ref{fig:hmfast_flowchart}, is built on a small number of functions from which the remaining quantities in the library are derived. Most importantly, the Hubble parameter $H(z)$ and angular diameter distance $d_A(z)$ describe the expansion history and distances, while the linear and non-linear matter power spectra $P_{\mathrm{L}}(k,z)$ and $P_{\mathrm{NL}}(k,z)$ describe the clustering of matter. By default, these functions are provided by the emulators described in Section \ref{subsec:emulators}. \PJ{Throughout the library, we use physical units without $h$ scaling; we use distances in $\mathrm{Mpc}$ and masses in $M_\odot$.}\BB{you need smewhere to say in which units you compute these things} 
+
+\definecolor{flowyellow}{RGB}{253,242,208}
+\definecolor{flowyellowborder}{RGB}{209,183,101}
+\definecolor{flowblue}{RGB}{221,232,250}
+\definecolor{flowblueborder}{RGB}{115,141,187}
+\definecolor{flowgreen}{RGB}{217,231,214}
+\definecolor{flowgreenborder}{RGB}{140,178,111}
+
+\begin{figure*}
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+    font=\Large,
+    >={Stealth[length=6pt]},
+    param/.style={
+        draw=flowyellowborder, fill=flowyellow, trapezium, trapezium left angle=70, trapezium right angle=110,
+        trapezium stretches body,
+        minimum width=3.0cm, minimum height=1.3cm, align=center, inner sep=4pt
+    },
+    outbox/.style={
+        draw=flowgreenborder, fill=flowgreen, trapezium, trapezium left angle=70, trapezium right angle=110,
+        trapezium stretches body,
+        minimum width=2.9cm, minimum height=0.95cm, align=center, inner sep=3pt
+    },
+    proc/.style={
+        draw=flowblueborder, fill=flowblue, rectangle,
+        minimum width=3.8cm, minimum height=1.1cm, align=center, inner sep=4pt
+    },
+    group/.style={
+        draw=black, dashed, rounded corners, inner sep=10pt
+    },
+    grouptitle/.style={font=\Large\bfseries, align=center}
+]
+
+% ---------- yellow: inputs ----------
+\node[param] (samplespec) at (0,8.3)  {Survey \& tracer\\specifications};
+\node[param] (cosmo)      at (0,2.95) {Cosmological\\parameters};
+\node[param] (hmparams)   at (0,-2.4) {Halo model\\parameters \&\\specifications};
+
+% ---------- blue: solvers ----------
+\node[proc] (emu)   at (4.6,4.25) {Emulators};
+\node[proc] (boltz) at (4.6,1.65) {Custom functions\\ \normalsize ( e.g. analytic formulas, \\ \normalsize Boltzmann solvers)};
+
+% ---------- green: cosmology (spacing 1.4) ----------
+\node[grouptitle] (cosmotitle) at (9.9,6.1) {Cosmology};
+\node[outbox] (hubble) at (9.9,4.9)  {Hubble\\parameter};
+\node[outbox] (dist)   at (9.9,3.5)  {Angular diameter\\distance};
+\node[outbox] (plin)   at (9.9,2.1)  {Linear matter\\power spectrum};
+\node[outbox] (pnlin)  at (9.9,0.7)  {Non-linear matter\\power spectrum};
+\node[outbox] (growth) at (9.9,-0.7) {Growth\\factor};
+
+% ---------- green: halo quantities (same spacing, bottom-aligned) ----------
+\node[grouptitle] (hqtitle) at (14.9,4.7) {Halo quantities};
+\node[outbox] (hmf)   at (14.9,3.5)  {Mass\\function};
+\node[outbox] (hbias) at (14.9,2.1)  {Bias};
+\node[outbox] (cm)    at (14.9,0.7)  {Concentration};
+\node[outbox] (hprof) at (14.9,-0.7) {Profiles};
+
+% ---------- dashed grouping boxes ----------
+\begin{scope}[on background layer]
+\node[group, fit=(cosmotitle)(hubble)(dist)(plin)(pnlin)(growth)] (boltzgroup) {};
+\node[group, fit=(hqtitle)(hmf)(hbias)(cm)(hprof)] (hqgroup) {};
+\end{scope}
+
+% Height at which the cosmology outputs feed everything to their right
+\coordinate (outY) at (0,6.1);
+\coordinate (boltzOutX) at (boltzgroup.east |- outY);
+
+% ---------- green: 3D statistics / angular power spectra ----------
+\node[outbox] (tdgroup) at (19.25,2.1) {3D statistics\\ \normalsize ($P_k$, $B_k$, $T_k$)};
+\node[outbox] (clang)   at (23.45,2.1) {Angular statistics\\ \normalsize ($C_\ell$, $B_\ell$, $T_\ell$)};
+
+% ---------- green: correlations / covariances ----------
+\node[outbox] (corrfunc) at (19.25,-0.7) {Correlation\\functions};
+\node[outbox] (covgroup) at (23.45,-0.7) {Covariances};
+
+% ---------- green: tracers & projection kernels ----------
+\node[outbox] (tracer) at (23.45,0 |- boltzOutX) {Tracers \&\\projection kernels};
+
+% ---------- arrows ----------
+\coordinate (cosmofork) at (2.3,2.95);
+\coordinate (esmerge)   at (6.9,2.95);
+
+\draw[->] (samplespec) -| (tracer.north);
+
+% Cosmological parameters branching
+\draw (cosmo) -- (cosmofork);
+\draw[->] (cosmofork) |- (emu.west);
+\draw[->] (cosmofork) |- (boltz.west);
+
+% Emulators + custom functions merge
+\draw (emu.east)   -| (esmerge);
+\draw (boltz.east) -| (esmerge);
+\draw[->] (esmerge) -- (boltzgroup.west |- esmerge);
+
+% Halo model parameters -> Halo quantities
+\draw[->] (hmparams.east) -| (hprof |- hqgroup.south);
+
+% Halo quantities -> 3D statistics
+\draw[->] (hqgroup.east |- tdgroup) -- (tdgroup.west);
+
+% Cosmology outputs distribution
+\draw[->] (boltzOutX) -- (tracer.west);
+\draw[->] (hqgroup.north |- boltzOutX) -- (hqgroup.north);
+\draw[->] (tdgroup.north |- boltzOutX) -- (tdgroup.north);
+
+% Projection & statistics arrows
+\draw[->] (tdgroup.east) -- (clang.west);
+\draw[->] (tdgroup.south) -- (corrfunc.north);
+\draw[->] (clang.south) -- (covgroup.north);
+
+% Diagonal arrow: Angular statistics -> Correlation functions
+\draw[->] (clang) -- (corrfunc);
+
+% Tracer connections
+\draw[->] (tracer.south) -- (clang.north);
+
+\end{tikzpicture}%
+}
+\caption{Schematic overview of the HMFast pipeline. Note that all quantities listed in this chart and throughout the library support automatic differentiation with respect to cosmological and astrophysical parameters. By default, HMFast computes background cosmology using emulators, but users may provide their own custom functions as well. These quantities are then used in the rest of the pipeline to compute halo model predictions, 3D and angular statistics, correlation functions, and covariances.}
+\label{fig:hmfast_flowchart}
+\end{figure*}
+
+
+
+\subsection{Emulators} \label{subsec:emulators}
+
+HMFast uses neural network emulators from \cite{bolliet_2024_emus}, built within the CosmoPower architecture \citep{cosmopower_emus} and trained on CLASS with non-linear corrections to the matter power spectrum modelled by HMCode. The original release from \cite{bolliet_2024_emus} models $\Lambda$-Cold Dark Matter ($\Lambda \text{CDM}$) and several extensions, including a free dark energy equation of state ($w \text{CDM}$), a varying number of relativistic species at recombination $N_{\text{eff}}$\footnote{The emulators vary $N_{\mathrm{ur}}$ and set $N_{\text{eff}}$ as a derived parameter.}, and varying neutrino mass $m_\nu$. The suite has since been extended to include emulators for early dark energy (EDE), which encompass several of the extensions above and accurately reduce to $\Lambda\mathrm{CDM}$ \citep[e.g.][]{act_ede_qu_2024}. Throughout this manuscript, we use the most recent release of the EDE emulators (v3 at the time of writing). The full list of available emulators can be accessed on the CosmoPower organisation's GitHub page at \url{https://github.com/cosmopower-organization}. 
+
+\begin{table}
+\centering
+\caption{Valid input ranges of the EDE emulators used throughout this manuscript. The top section shows the training range for cosmological parameters, while the bottom section shows the valid grids for redshift, wavenumbers, and multipoles.}
+\label{tab:emulators}
+\begin{tabular}{lcc}
+\hline
+\textbf{Parameter} & \textbf{Min. Value} & \textbf{Max. Value} \\ \hline
+$\ln(10^{10}A_s)$ & 2.5 & 3.5 \\
+$\omega_{\mathrm{cdm}}$ & 0.08 & 0.20 \\
+$\omega_b$ & 0.01933 & 0.02533 \\
+$H_0$ [km/s/Mpc] & 39.99 & 100.01 \\
+$n_s$ & 0.8 & 1.2 \\
+$\tau$ & 0.02 & 0.12 \\
+\arrayrulecolor{black!25}\hline\arrayrulecolor{black}
+$m_\nu$ per state [eV] & 0.0 & 0.333 \\
+$N_{\mathrm{eff}}$ & 1.04 & 5.54 \\
+$w$$^{\dagger}$ & $-2.0$ & $-0.33$ \\
+$f_{\mathrm{EDE}}$ & 0.001 & 0.5 \\
+$\log_{10}z_c$ & 3.0 & 4.3 \\
+$\theta_i$ & 0.1 & 3.1 \\
+$r$ & 0.0 & 0.3 \\
+\hline
+$z$ ($H$, $d_A$, $P_{\mathrm{L}}$, $P_{\mathrm{NL}}$) & 0 & 20 \\
+$k$  ($P_{\mathrm{L}}$, $P_{\mathrm{NL}}$) [Mpc$^{-1}$] & $5\times10^{-4}$ & 10 \\
+$\ell$ (CMB $C_\ell$) & 2 & 9500 \\
+\hline
+\end{tabular}
+\\[2pt]
+\raggedright\footnotesize
+$^{\dagger}$ Varied only in the $w\mathrm{CDM}$ set from the original release; the latest EDE emulators do not vary this parameter. 
+\end{table}
+
+%The EDE emulators have been used in recent analyses of data from the sixth data release of the Atacama Cosmology Telescope \citep[ACT DR6;][]{calabrese_2025_atacamacosmologytelescopedr6, poulin_2025_impactactdr6desi}. 
+
+The emulators depend on six fundamental parameters of $\Lambda \text{CDM}$ cosmology: the Hubble parameter today $H_0$, the physical density of cold dark matter $\omega_{\text{cdm}}$ and of baryons $\omega_{\text{b}}$, the spectral index $n_s$, the primordial scalar amplitude $A_s$, expressed as $\ln(10^{10} A_s)$, and the optical depth to reionisation $\tau$ \footnote{The emulators for $H(z)$, $d_A(z)$, $P_{\text{L}}(k, z)$, and $P_{\text{NL}}(k, z)$ were trained without $\tau$ and do not take it as an input. Only emulators for CMB angular power spectra and derived parameters depend on $\tau$.}, while extended cosmologies also add the parameter that defines them. In particular, EDE emulators add the maximum fractional contribution of EDE $f_{\text{EDE}}$, the critical redshift $z_c$ at which this peak occurs, expressed as $\log_{10}z_c$, and the initial misalignment angle $\theta_i$, while also varying $N_{\mathrm{eff}}$, $m_\nu$ assuming three degenerate states, and the tensor-to-scalar ratio $r$. We include the ranges of
+parameters over which the EDE emulators were trained in Table \ref{tab:emulators}, and we refer the reader to \citet{bolliet_2024_emus} for details regarding the original release. 
+
+
+
+
+
+
+The emulators can be used to compute $H(z)$, $d_A(z)$, $P_{\text{L}}(k, z)$, and $P_{\text{NL}}(k, z)$, which are used throughout the HMFast pipeline to derive more complex observables. They also return quantities that the pipeline itself does not strictly require but that are commonly needed in cosmological analyses. These include CMB angular power spectra of temperature $T$, $E$- and $B$-mode polarisation, and the lensing potential $\phi$, namely $C_\ell^{TT}$, $C_\ell^{EE}$, $C_\ell^{TE}$, $C_\ell^{BB}$, and $C_\ell^{\phi\phi}$. They also return several derived parameters, such as the angular size of the sound horizon $100\,\theta_s$, the present-day amplitude of matter fluctuations $\sigma_8$, the primordial helium fraction $Y_{\mathrm{He}}$, the redshift of reionisation $z_{\mathrm{reio}}$, the effective number of relativistic species $N_{\mathrm{eff}}$, the sound horizon at the baryon-drag epoch $r_{s,\mathrm{drag}}$, as well as the conformal time, redshift, sound horizon, and comoving distance at both recombination and last scattering. %We summarise the valid redshift, wavenumber, and multipole ranges for the emulators in Table \ref{tab:emulators}.  
+
+
+
+
+
+
+
+\PJ{Throughout this paper, we adopt a fiducial configuration as a common reference for the results we present, including validation and performance benchmarks, which we extend over the following sections and use as a default unless stated otherwise.} We define our fiducial cosmology to be the Planck 2018 cosmology \citep{planck_2018_cosmo_params}, where we set $(H_0,\ \omega_b,\ \omega_{\mathrm{cdm}},\ n_s,\ A_s, \tau)=(67.4,\ 0.0224,\ 0.120,\ 0.965,\ 2.1\times 10^{-9},\ 0.0544 )$ and assume a flat universe, $N_\mathrm{eff} = 3.046$, and three degenerate massive neutrinos with $\sum m_\nu = 0.06\mathrm{\,eV}$. For the EDE emulators, we set $f_{\mathrm{EDE}}=0.001$, the minimum value in the training range, to recover  $\Lambda \mathrm{CDM}$.  We demonstrate and validate several emulator predictions in Figure \ref{fig:emulator_preds}, namely the Hubble parameter and angular diameter distance as a function of redshift, as well as the linear and non-linear matter power spectra as a function of wavenumber at $z=0$. We benchmark our results against CLASS v3.3.4, with the non-linear matter power spectrum computed by HMCode-2020.
+
+
+\begin{figure*}
+    \includegraphics[width=\textwidth]{figures/emulator_preds.pdf}
+        \caption{\PJ{From left to right, the panels show the Hubble parameter, angular diameter distance, the present-day ($z=0$) linear and non-linear matter power spectra, and the growth factor. The three leftmost panels are predicted from HMFast's EDE emulators with the minimum value of $f_{\mathrm{EDE}}$ and are validated against CLASS in $\Lambda\mathrm{CDM}$, with shaded regions indicating extrapolation beyond the emulator range. The rightmost panel is computed from the growth equation.}}
+    \label{fig:emulator_preds} 
+\end{figure*}
+
+
+
+
+
+\subsection{Growth and extrapolation} \label{subsec:derived_cosmo}
+
+
+% \subsubsection{Background cosmology} \label{subsubsec:derived_cosmo_bg}
+
+
+% While the emulators return the expansion rate and distances, several quantities within the library depend on individual energy densities. We define these through the Friedmann equation 
+% \begin{align}
+% \frac{H^2(a)}{H_0^2} &= \Omega_{cb} a^{-3} + \Omega_\mathrm{DE} a^{-3(1+w_0+w_a)}e^{3w_a(a-1)} + \Omega_K a^{-2}\nonumber\\
+% &\quad  + (\Omega_\gamma+\Omega_{\nu,{\rm rel}})a^{-4} +  \tilde\Omega_{\nu,{\rm m}}(a) + \tilde\Omega_{\rm EDE}(a), \label{eqn:hz_analytical}
+% \end{align}
+% where the density terms refer to the present-day densities of cold dark matter and baryons $\Omega_{cb} = \Omega_c+\Omega_b$, dark energy $\Omega_\mathrm{DE}$ given the CPL parametrisation \citep{cpl_2001, linder_2003}, curvature $\Omega_K$, photons $\Omega_\gamma$, and relativistic neutrinos $\Omega_{\nu,{\rm rel}}$. Massive neutrinos $\tilde\Omega_{\nu,{\rm m}}$ and early dark energy $\tilde\Omega_{\rm EDE}$ scale as 
+% \begin{align} 
+%     \tilde\Omega_{\nu,{\rm m}}(a) &= \frac{7}{8}\,N_{\nu,{\rm m}}\left(\frac{T_\nu^{\rm eff}}{T_{\rm CMB}}\right)^4\frac{\Omega_\gamma}{a^4}\,F\!\left(\frac{m_\nu c^2 a}{k_B T_\nu^{\rm eff}}\right), \\
+%     \tilde\Omega_{\rm EDE}(a) &= \frac{2\,\tilde\Omega_{\rm EDE}(a_c)}{1+(a/a_c)^{3(1+w_n)}},
+% \end{align}
+% where $F(y)= \frac{120}{7\pi^4}\int_0^\infty dx\,\frac{x^2\sqrt{x^2+y^2}}{e^x+1}$ for $N_{\nu,{\rm m}}$ species of mass $m_\nu$ and present effective temperature $T_\nu^{\rm eff}$ \citep{m_nu_lesgourgues_2006}. The amplitude $\tilde\Omega_{\rm EDE}(a_c)$ is set such that EDE makes up a fraction $f_{\mathrm{EDE}}$ of the total energy density at $a_c=1/(1+z_c)$, and $w_n = (n-1)/(n+1)$ for a potential of power $n$ \citep{ede_poulin_2018}. Here, $\Omega = \rho/\rho_{\mathrm{crit},0}$ for each density term, where 
+% \begin{equation}
+% \rho_{\mathrm{crit}}(a) = \frac{3 H^2(a)}{8\pi G},
+% \end{equation}
+% is the critical density. The total matter density, including massive neutrinos, evolves as 
+% \begin{equation}
+%     \Omega_m(a) =  \left[\Omega_{cb}a^{-3} + \tilde\Omega_{\nu,{\rm m}}(a)\right] \frac{H_0^2}{H^2(a)}.
+% \end{equation}
+
+% The comoving distance is related to the angular diameter distance by $d_A(a) &= a f_K[\chi(a)]$ where $f_K(\chi) = \frac{\sin\!\big(\sqrt{K}\,\chi\big)}{\sqrt{K}}$, given a spatial curvature $K = -\Omega_K H_0^2/c^2$, and for a general expansion history is given by 
+% \begin{align}
+%     d_A(a) &= a f_K[\chi(a)] \label{eqn:daz_analytical}, \\
+%     \chi(a) &= c \int_a^1 \frac{da'}{a'^2H(a')} \label{eqn:chi_analytical}, 
+% \end{align}
+% While none of the currently supported emulator sets feature variable curvature, the library is written so that custom cosmologies and new emulator sets can be fully general. 
+
+
+% \subsubsection{Densities}
+
+% Several quantities in the library depend on the densities of individual species, which we express as 
+% \begin{equation}
+%     \Omega_x(z) = \rho_x(z)/\rho_{\mathrm{crit}}(z)
+% \end{equation}
+% for a species $x$, where 
+% \begin{equation}
+%     \rho_{\mathrm{crit}}(z) = \frac{3 H^2(z)}{8\pi G}
+% \end{equation}
+% is the critical density.
+
+% For instance, the matter density is expressed as the sum of the present-day densities of cold dark matter and baryons $\Omega_{cb} = \Omega_c + \Omega_b$, as well as that of massive neutrinos:
+% \begin{equation}
+%     \Omega_m(z) =  \left[\Omega_{cb}(1+z)^{3} + \tilde\Omega_{\nu,{\rm m}}(z)\right] \frac{H_0^2}{H^2(z)}.
+% \end{equation}
+% The massive neutrino term is then written as 
+% \begin{align} 
+%     \tilde\Omega_{\nu,{\rm m}}(z) &= \frac{7}{8}\,N_{\nu,{\rm m}}\left(\frac{T_\nu^{\rm eff}}{T_{\rm CMB}}\right)^4\Omega_\gamma (1+z)^4\,F\!\left(\frac{m_\nu c^2}{k_B T_\nu^{\rm eff}(1+z)}\right),
+% \end{align}
+% where $F(y)= \frac{120}{7\pi^4}\int_0^\infty dx\,\frac{x^2\sqrt{x^2+y^2}}{e^x+1}$ for $N_{\nu,{\rm m}}$ species of mass $m_\nu$, present effective temperature $T_\nu^{\rm eff}$, and the present-day photon density $\Omega_\gamma$ \citep{m_nu_lesgourgues_2006}.\BB{I am not sure i understand why this is here... You need to be clear where these are used... normally these expresssions belong to the boltzman solver. Any notation introduce has to give values of quantities}
+
+
+\subsubsection{Growth} \label{subsubsec:derived_cosmo_growth}
+
+\PJ{Another important quantity is the growth factor, which describes the growth of fluctuations and is necessary to extrapolate the matter power spectrum beyond the maximum redshift of the emulators. Because it must be defined over a large redshift range, we do not emulate it but instead solve the growth equation}
+\begin{equation}
+    D''(a)+\left[\frac{3}{a}+\frac{d\ln H}{da}\right]D'(a) -\frac{3}{2}\frac{\Omega_{cb} H_0^2}{a^5 H(a)^2}D(a)=0, \label{eqn:growth_factor}
+\end{equation}
+\PJ{where $D$ is normalised to unity in the present day and is expressed in terms of the scale factor $a=1/(1+z)$ and the present-day density parameter of cold dark matter and baryons $\Omega_{cb} = (\omega_{\mathrm{cdm}}+\omega_b)/h^2$.} The growth rate is then given by its logarithmic derivative
+\begin{equation}
+f(a) = \frac{d\ln D}{d\ln a}.
+\end{equation}
+\PJ{We validate our implementation of the growth factor in Figure \ref{fig:emulator_preds}. Because each quantity in Equation \ref{eqn:growth_factor} is modelled by the emulators and their inputs, the growth rate and factor are accurate for any supported cosmology whose growth depends only on redshift. However, in the presence of massive neutrinos or modified gravity, the growth factor becomes scale dependent, which is not currently modelled in HMFast and is left for future work.}
+% \BB{I want to see these against true class solution across redhsift, otherwise I am not sure whether these are implemented correctly, do these equations hold in non-lcdm? with neutrinos etc?}
+%\textcolor{red}{Verify growth factor with massive neutrinos, etc}
+
+\subsubsection{Extrapolation}
+
+Several observables require quantities beyond the redshift and wavenumber ranges shown in Table \ref{tab:emulators}. HMFast optionally extrapolates them, matching the emulated values at the edge of each range. Above the maximum redshift of the background emulators, the Hubble parameter is computed using the Friedmann equation, and the angular diameter distance is computed from the comoving distance $\chi(z) = c\int_0^z dz'/H(z')$. The matter power spectrum is rescaled using the growth factor $P(k,z) = P(k,z_{\max})[D(z)/D(z_{\max})]^2$ beyond the supported redshift range. \PJ{Below the emulator's minimum wavenumber range, we extrapolate using the no-wiggle spectrum of \citet{eisenstein_hu_1998}. We show the extrapolated quantities in the shaded regions of Figure \ref{fig:emulator_preds}, where the extrapolation in $z$ and at low $k$ agrees closely with CLASS, while deviations grow at high $k$. } \textcolor{red}{get rid of hgih k extrap in pk}%\BB{I want to see plot against true class over whole k range} 
+
+\subsection{Custom cosmologies} \label{subsec:custom_cosmo}
+
+We allow users to build their own cosmology by defining quantities such as $H(z)$, $d_A(z)$, $P_{\mathrm{L}}(k,z)$, $P_{\mathrm{NL}}(k,z)$, and $D(z)$, and passing these through the pipeline. These may be the outputs of Boltzmann solvers, analytic formulas, or additional emulators. So long as the functions provided are differentiable and JAX-compatible, gradients will propagate through the full pipeline. This ensures that the architecture is maximally flexible, supporting curvature and other extended cosmologies beyond those modelled by the current emulator sets, provided the necessary background functions are supplied. 
+
+
+\section{The Halo Model}\label{sec:halo_model}
+
+
+
+%\PJ{Might also want to cite \cite{bond_1991,philcox_2020,mo_1996}.}
+
+\PJ{The halo model assumes that matter is bound to discrete dark matter halos and is built from multiple constituent ingredients that govern different aspects of halo behaviour, namely mass definitions, mass functions, bias, and concentration-mass relations \citep[e.g.][]{seljak_2000, scoccimarro_2001a, cooray_sheth_2002, asgari_2023}.} Because these choices affect the mechanics of the halo model, we provide a modular interface where constituent components can be freely interchanged or replaced with user-defined ones. %\BB{You really need to reference some references on halo model... paper currently lacks key papers and recent reviews}
+
+
+
+\PJ{Throughout this manuscript, we adopt a fiducial halo model configuration based on an $M_{200m}$ mass definition, in which halo model components such as the mass function and bias are evaluated, and mass integrals are performed over $10^{10} \leq M \leq 10^{16} M_\odot$. Quantities calibrated for different mass definitions, such as halo profiles, are evaluated in their native mass definition, with mass converted using Equation \ref{eqn:mass_conversion}.} We select the halo mass function from \cite{tinker_2008}, the halo bias from \cite{tinker_2010}, the concentration-mass relation from \cite{duffy2008}, and, when applicable, the subhalo mass function from \cite{tinker_wetzel_2010}. When performing validations, we ensure numerical convergence by selecting precision parameters such that further refinement produces no discernible change in residuals. We benchmark against \texttt{CCL} v3.3.6 while incorporating recent improvements from the developer branch where relevant. To isolate the numerical accuracy of the code from that of the emulators, we supply HMFast's cosmology to \texttt{CCL} as tabulated grids using the \texttt{CosmologyCalculator} class.
+
+%\BB{this can not be used throughout, since for instance pressure is never defined at this mass}
+
+\subsection{Mass definitions and conversions} \label{subsec:massdef}
+
+Halo model components are often calibrated on simulations with respect to one or several mass definitions. HMFast supports a variety of mass definitions, which combined make up a large proportion of use cases for modern applications. 
+
+
+A common way to define the mass of a halo is to assume that it is spherically symmetric, and that the enclosed mass can be written as the product of an overdensity threshold $\Delta$ and a chosen reference density. The radius $r_{\Delta}$ enclosing the mass $M_{\Delta}$ is then written as 
+\begin{align}
+r_{\Delta}(M,z) &= \left[\frac{3M_{\Delta}}{4\pi \Delta \,\rho_{\mathrm{ref}}(z)}\right]^{1/3} \label{eqn:r_delta},
+\end{align}
+where the reference density $\rho_{\mathrm{ref}}$ \PJ{is either the critical density $\rho_{\mathrm{crit}}(z)= \frac{3 H^2(z)}{8\pi G}$ or the mean matter density $\rho_{m}(z) = \rho_{m,0} (1+z)^3$ where $\rho_{m,0}$ is the present-day mean matter density including cold dark matter, baryons, and massive neutrinos.}  HMFast allows any value of $\Delta$ to be paired with either of the two reference densities. Common thresholds are $\Delta=200$, motivated by the virialised region of a halo predicted by the spherical collapse model, and $\Delta=500$, which probes the denser inner regions of galaxy clusters most relevant to X-ray and SZ observations. For these reasons, $M_{200m}$, $M_{200c}$, and $M_{500c}$ are among the most common definitions used in the literature. 
+
+Another commonly used format supported by HMFast is the virial mass, which can be related to $M_{\Delta_c}$ assuming a flat cosmology using the expression from \cite{bryan_norman_1998},
+\begin{align}
+\Delta_{\mathrm{vir,c}}(z) &= 18\pi^2 + 82x - 39x^2 ,
+\end{align}
+where $x = \Omega_m(z) - 1$ and $\Omega_m(z) = \rho_m(z)/\rho_{\mathrm{crit}}(z)$.
+
+
+To ensure flexibility between different mass definitions, HMFast also allows conversions between mass definitions. To convert from one overdensity threshold $\Delta$ to another threshold $\Delta'$, we solve 
+\begin{align}
+\frac{M_{\Delta'}}{M_{\Delta}} &=
+\frac{f_{\mathrm{NFW}}(c_{\Delta})}
+{f_{\mathrm{NFW}}\!\left[c_{\Delta}\,\dfrac{r_{\Delta'}}{r_{\Delta}}\right]}, \label{eqn:mass_conversion}
+\end{align}
+which assumes that the matter within halos follows a Navarro-Frenk-White \citep[NFW;][]{nfw_profile} distribution. Above, $f_{\mathrm{NFW}}(x)$ is the inverse of the dimensionless enclosed mass profile of an NFW halo, represented as follows:
+\begin{align}
+f_{\mathrm{NFW}}(x) &= \left[\ln(1+x) - \frac{x}{1+x}\right]^{-1} .\label{eqn:f_nfw}
+\end{align}
+
+Converting between the two reference densities is done using the relation $\Delta_{\mathrm{m}} = \Delta_{\mathrm{c}}/\Omega_m(z)$.
+
+
+
+Some mass definitions, such as Friends-of-Friends (FoF), which groups particles together if they are closer than a specified linking length, are fundamentally non-spherical. We limit this release to spherical definitions and defer compatibility with non-spherical definitions to future work.  
+
+
+
+% We provide a demonstration of conversions between different mass definitions in \textcolor{red}{Figure \ref{fig:mass_conversions}} assuming and a redshift of $z=0$. We compare the conversion ratios for different concentration-mass relations and benchmark the resulting mass translations against \texttt{CCL}. 
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/mass_conversions.pdf}
+%     \caption{A validation of the conversion of different mass definitions compared against \texttt{CCL} for both Duffy 2008 and Bhattacharya 2013 concentration relations. Conversions are performed assuming a Planck 2018 cosmology and a redshift of $z=0$.}
+%     \label{fig:mass_conversions}
+% \end{figure}
+
+
+\subsection{Halo mass functions} \label{subsec:hmf}
+
+The halo mass function (HMF) describes the way halos populate the universe over cosmic time. Given the number density $n$ of halos, the \PJ{HMF is expressed using the generalised form \citep[e.g.][]{press_schechter_1974, bond_1991, tinker_2008, tinker_2010}}
+\begin{align}
+\frac{dn}{d M} &=
+f(\sigma)\,\frac{\rho_{m,0}}{M}\,
+\left|\frac{d\ln \sigma^{-1}}{d M}\right|,
+\end{align}
+where $\sigma$ describes the amplitude of fluctuations in the matter density field in a region of radius $R= \left(3M/4\pi\rho_{m,0}\right)^{1/3}$. Since neutrinos do not cluster on halo scales \citep[e.g.][]{m_nu_lesgourgues_2006, m_nu_castorina_2014}, we allow the user to replace $\rho_{m,0}$ with the density of cold dark matter and baryons $\rho_{cb,0}$. The variance of fluctuations is then described as
+\begin{equation}
+\sigma^2(M,z) = \frac{1}{2\pi^2} \int_{0}^{\infty} dk\, k^2\, P_{\mathrm{L}}(k,z)\, \hat{W}^2(kR)\label{eqn:tophat_var}
+\end{equation}
+where $\hat{W}(x) = \frac{3}{x^3}\left[\sin x - x \cos x\right]$ is the window function. \PJ{In practice, integrals over wavenumber are performed between a minimum and maximum wavenumber, which are set by default to the emulator range in Table \ref{tab:emulators} but can be adjusted by the user.} 
+
+
+This is closely related to the peak height $\nu(M, z)$, which determines the number of standard deviations $\sigma$ that a fluctuation must have to collapse into a halo. The two quantities are related via
+\begin{equation}
+\nu(M,z) = \frac{\delta_c}{\sigma(M,z)} \label{eqn:nu},
+\end{equation}
+where $\delta_c$ is the spherical collapse threshold, often given by the standard Einstein-de Sitter value $\delta_c = \frac{3(12\pi)^{2/3}}{20} \approx 1.686$. \PJ{Because dark energy slows the collapse of overdense regions in the late universe, this threshold may be modelled with a dependence on $\Omega_m(z)$ as described in \cite{nakamura_suto_1997}}:
+\begin{equation}
+\delta_c(z) = \frac{3(12\pi)^{2/3}}{20} (1 + 0.012299 \log_{10}[\Omega_m(z)]).
+\end{equation}
+
+ 
+
+
+The exact prescription for the halo mass function depends on the form and parametrisation of $f(\sigma)$. Several different implementations of $f(\sigma)$ exist within the literature. Among the supported halo mass functions is that of \cite{tinker_2008}, which is based on redshift-dependent fitting parameters $A, a, b$, and $ c$ and is written as
+\begin{align}
+f(\sigma) &=
+A
+\left[
+\left(\frac{\sigma}{b}\right)^{-a}+1
+\right]
+\exp\!\left(-\frac{c}{\sigma^2}\right).
+\end{align}
+
+We also implement the mass function from \cite{tinker_2010}, which describes the fitting function in terms of the peak height $\nu(M, z)$ and redshift-dependent parameters $\alpha, \beta, \gamma, \eta$, and $ \phi$. It is expressed as
+\begin{align}\label{eqn:t10_hmf}
+f(\nu) &=
+\alpha
+\left[1+(\beta\nu)^{-2\phi}\right]
+\nu^{2\eta}
+\exp\!\left(-\frac{\gamma \nu^2}{2}\right) 
+. 
+\end{align}
+
+
+
+We illustrate the mass-dependence of the \cite{tinker_2008} halo mass function for different redshift values in the left panel of Figure \ref{fig:hmf_bias} and validate our results against \texttt{CCL}. 
+
+\begin{figure*}
+    \includegraphics[width=\textwidth]{figures/hmf_bias.pdf}
+    \caption{The mass dependence of the Tinker 2008 halo mass function and the Tinker 2010 halo bias for a $M_{200m}$ mass definition at different redshift values. Each result is validated against \texttt{CCL} for the same configuration. }
+    \label{fig:hmf_bias}
+\end{figure*}
+
+\subsection{Halo bias} \label{subsec:bias}
+
+
+\PJ{Halo bias quantifies the spatial relationship between dark matter halos and the underlying continuous matter field \citep[e.g.][]{mo_white_1996, bias_desjacques_2018}.} The first order linear bias describes the large-scale amplitude of halo clustering relative to that of dark matter, which we model using the framework from \citet{tinker_2010}. The bias is expressed as a function of the peak height $\nu$ and fitting parameters $A, B, C, a, b, c$ as follows:
+\begin{align}
+b_1(\nu) &= 1 - A\frac{\nu^a}{\nu^a+\delta_c^a} + B\nu^b + C\nu^c.
+\end{align}
+
+
+On small scales, non-linear collapse introduces higher-order corrections to the bias. To model this, we adopt the peak background split formalism developed in \cite{scoccimarro_2001a} and applied to the Tinker-type halos in \cite{hoffmann_2015}. The second- and third-order bias are written as 
+\begin{align}
+%b_1(\nu) &= 1 + \epsilon_1 + E_1 \\
+b_2(\nu) &= 2(1 + a_2)(\epsilon_1 + E_1) + \epsilon_2 + E_2  \label{eqn:b2_nu} \\
+b_3(\nu) &= 6(a_2 + a_3)(\epsilon_1 + E_1) + 3(1 + 2a_2)(\epsilon_2 + E_2) + \epsilon_3 + E_3, \label{eqn:b3_nu}
+\end{align}
+where $a_2 = -17/21$ and $a_3 = 341/567$ come from the spherical collapse model, and $E_i$ and $\epsilon_i$ are defined following \cite{hoffmann_2015}, with definitions provided in Appendix \ref{app:higher_order_bias}. These higher-order biases can then be used to model higher-order statistics in the halo model, such as the bispectrum and trispectrum. 
+
+
+
+We illustrate the mass-dependence of the \cite{tinker_2010} first-order halo bias for different redshift values in the right panel of Figure \ref{fig:hmf_bias} and validate our results against \texttt{CCL}.
+
+
+\subsection{Concentration-mass relations}  \label{subsec:concentration}
+
+The concentration-mass relation parametrises the internal density structure within halos, defining the shape of many halo profiles and entering conversions between mass definitions as shown in Section \ref{subsec:massdef}. These relations are typically calibrated for one or several mass definitions.
+
+
+\PJ{We implement the concentration-mass relation from \cite{duffy2008}, a power-law fit to N-body simulations that provides a general description of halos from galaxy to cluster scales at low redshift.} It is calibrated for $M_{200m}$, $M_{200c}$, and $M_{\mathrm{vir}}$, and can be expressed as 
+\begin{align}
+c_{\Delta}(M,z) &=
+A\left(\frac{M}{M_{\mathrm{pivot}}}\right)^B (1+z)^C
+\end{align}
+where $A, B$, and $ C$ are fitting parameters and $ M_{\text{pivot}}$ is a pivot mass.  
+
+\PJ{Another supported relation is that of \cite{bhattacharya_2013}, which is calibrated on N-body simulations for group- and cluster-scale halos. It inherits cosmology dependence through the peak height $\nu$ and the growth factor $D(z)$, and it captures the flattening of the concentration at high peak height.} It is calibrated for $M_{200m}$, $M_{200c}$, and $M_{\mathrm{vir}}$, and is written as 
+\begin{align}
+c_{\Delta}(M,z) &=  A\,D(z)^B\,\nu(M, z)^C
+\end{align}
+where $A, B$, and $ C$ are fitting parameters.
+
+%We also provide the option for a constant concentration, which assigns the same concentration to all halos and is useful for testing purposes.
+
+\subsection{Subhalo mass functions} \label{subsec:shmf}
+
+The subhalo mass function describes the abundance of smaller, self-bound structures, known as subhalos, that live within the boundary of a larger host halo. It is often expressed as the number of subhalos $N$ per logarithmic interval of the mass ratio $\mu = \frac{M_{\mathrm{sub}}}{M_{\mathrm{host}}}$ between a subhalo and its host. In HMFast, the subhalo mass functions are primarily used when modelling CIB observables.
+
+\PJ{We include the model from \cite{tinker_wetzel_2010}, a single power-law fit with a high-mass cutoff to subhalo abundances in N-body simulations, which is is commonly used in halo models of the CIB  \citep[e.g.][]{shang_2012, maniyar_2021} and is written as} 
+\begin{align}
+\frac{dN}{d\ln \mu} &= 0.30\,\mu^{-0.7}\exp\!\left(-9.9\,\mu^{2.5}\right).
+\end{align}
+\PJ{We also include the model from \cite{jiang_vandenbosch_2014}, which is calibrated on N-body simulations and semi-analytic merger trees and adopts a more general double power-law form.} It is expressed as
+\begin{align}
+\frac{dN}{d\ln \mu} &=
+\left(\gamma_1 \mu^{\alpha_1} + \gamma_2 \mu^{\alpha_2}\right)
+\exp\!\left(-\beta \mu^{\zeta}\right),
+\end{align}
+where  $(\gamma_1, \alpha_1, \gamma_2, \alpha_2, \beta, \zeta)=(0.13, -0.83, 1.33, -0.02, 5.67, 1.19)$ are fitting parameters.
+
+
+ %\textcolor{red}{TW10 has 0.13 instead of 0.30; I need to sort this out}
+
+
+\subsection{Halo model consistency} \label{subsec:hm_consistency}
+
+
+The halo model assumes that matter in the universe is distributed within discrete halos. For this framework to remain mathematically self-consistent, the halo mass function and the halo bias must satisfy the following consistency conditions:
+\begin{equation}
+\left\{
+\begin{aligned}
+\int dM\frac{dn}{dM}\frac{M}{\bar{\rho}_m} &= 1,\\[4pt]
+\int dM\frac{dn}{dM}b_1(M)\frac{M}{\bar{\rho}_m} &= 1,\\[4pt]
+\int dM\frac{dn}{dM}b_i(M)\frac{M}{\bar{\rho}_m} &= 0,\qquad i \ge 2.
+\end{aligned}
+\right.
+\end{equation}
+
+The first condition states that the halo mass density, when integrated over all halos, must be equal to the mean matter density of the universe. The second condition states that the mass-weighted linear halo bias, when integrated over all halos, must equal unity so that matter is unbiased with respect to itself on large scales. The third condition states that the mass-weighted higher-order bias terms, when integrated over all halos, must vanish so that matter does not acquire non-linear bias with respect to itself.
+
+
+However, in numerical implementations, the halo mass function and bias are calibrated from simulations over a finite range of masses $M \in [ M_{\min}, M_{\max} ]$. As a result, masses falling outside these boundaries are omitted, violating the consistency conditions required by the halo model. This inconsistency is particularly pronounced for observables that converge at low masses, \PJ{which may be unresolved in simulations \citep[e.g.][]{asgari_2023}.}
+
+To ensure that these conditions are met, we compute the following correction terms as described in \cite{schmidt_2016} \PJ{\citep[see also][]{philcox_2020}}, where we define $I_i(z) = \int_{M_{\min}}^{M_{\max}} dn\, b_i(M,z) \, \frac{M}{\rho_{m,0}}$ and $b_0\equiv1$ such that
+\begin{align}
+n_{\min}(z) &= \big[1-I_0(z)\big]\,\frac{\rho_{m,0}}{M_{\min}},\\
+b_{\min}^{i}(z) &= \frac{\delta_{i0} + \delta_{i1} - I_i(z)}{1-I_0(z)},
+\qquad i \geq 0,
+\end{align}
+where $\delta_{ij}$ is the Kronecker delta, and we apply these corrections each time an integral over mass is computed. Specifically, we apply the following correction to each mass integral:
+\begin{align}
+ \int_{0}^{\infty}\!\! dM \,\frac{dn}{dM}\, & b_m(M,z)\prod_{j=1}^{n} u_{a_j}(k_j|M,z) \notag \\
+&= \int_{M_{\min}}^{M_{\max}}\!\! dM\,\frac{dn}{dM}\,b_m(M,z)\prod_{j=1}^{n} u_{a_j}(k_j|M,z) \notag\\
+&   + n_{\min}(z)\,b_{\min}^{m}(z)\prod_{j=1}^{n} u_{a_j}(k_j|M_{\min},z).
+\label{eqn:corrected_I}
+\end{align}
+
+
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/hm_consistency.pdf}
+%     \caption{The halo model matter power spectrum at $z=0$ with and without enforcing consistency conditions. When consistency conditions are applied, we find strong agreement with the halo model matter power spectrum and the emulator's non-linear matter power spectrum. However, we find significant disagreement, particularly at low $k$, when they are not applied.}
+%     \label{fig:hm_consistency}
+% \end{figure}
+
+
+% We show the effects of these corrections on the halo model matter power spectrum in Figure \ref{fig:hm_consistency}, which we compute using the NFW profile from Section \ref{subsec:matter_profiles} and the framework described in Section \ref{sec:3d_stats}. We find close agreement between the halo model matter power spectrum and the emulator's predicted non-linear matter power spectrum when consistency conditions are enforced, and notable disagreement when they are not. 
+
+
+
+
+\section{Halo Profiles and Distributions}\label{sec:halo_profiles}
+
+
+HMFast features several halo profiles that can either be evaluated on their own or can be used to model observables such as halo model power spectra. As a general rule, we aim to make all free parameters within each halo profile differentiable. While we detail a single model per profile category in this section, we describe additional supported models in Appendix \ref{app:extra_profiles}.
+
+
+Each profile can be computed in both real and Fourier space. In the latter case, we take the Fourier transform of the radial profile, which reduces to a Hankel transform due to radial symmetry and is computed using \textsc{mcfit} as
+\begin{equation}
+u(k\,|\, M, z) = 4\pi \int_{0}^{\infty} r^2 j_0(kr) H(r_{\mathrm{out}} - r) u(r\,|\, M, z) \, dr,
+\end{equation}
+where the Heaviside function $\mathrm{H}(r_{\mathrm{out}}-r)$ results in a truncation of the profile $u(r)$ at a radius $r_{\mathrm{out}}$, and $j_0(x) = \sin(x)/x$ is the zeroth-order spherical Bessel function.
+
+Several profiles and distributions in this section, such as the NFW and those derived from it, have a Fourier transform that can be expressed analytically. We describe this form in Section \ref{subsec:matter_profiles} and use it when available.
+
+We compute one profile per category shown in this section for a halo of mass $M_\Delta=10^{14} M_{\odot}$ at redshift $z=0$ in the fiducial configuration, converting masses internally for profiles calibrated for different mass definitions. We display the results in Figure \ref{fig:profiles} and validate each profile against \texttt{CCL} except for the electron density profile, which is not implemented in \texttt{CCL} and is therefore validated against the gas density profile of BaryonForge \citep{baryonforge} converted to electron density. 
+
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\columnwidth]{figures/profiles.pdf}
+    \caption{From top to bottom, the panels display real-space profiles for dark matter density (NFW), halo occupation distribution (Zheng 2007), CIB emissivity (Shang 2012), electron pressure (GNFW), and gas density (Battaglia 2016). Profiles are evaluated at $M_\Delta=10^{14} M_{\odot}$ and $z=0$ and validated against \texttt{CCL}, and, for electron density, BaryonForge.}
+    \label{fig:profiles}
+    %\BB{this figure is very strange with white area on the right that is not used... we dont understand why things are cut caption should explain
+\end{figure}
+
+
+
+\subsection{Dark matter density}  \label{subsec:matter_profiles}
+
+The spatial distribution of matter within halos is described using the NFW density profile \citep{nfw_profile}, expressed as
+\begin{equation}
+\rho(r\,| \, M, z) =  \frac{\rho_{s}}{\left(\frac{r}{r_s}\right)\left(1 + \frac{r}{r_s}\right)^2}  \label{eqn:ur_nfw},
+\end{equation}
+where $r_s = \frac{r_{\Delta}}{c_\Delta}$ is the characteristic scale radius defined by the halo radius $r_\Delta$ as defined in Equation \ref{eqn:r_delta} and concentration parameter $c_\Delta$ as defined in Section \ref{subsec:concentration}. The characteristic density is then given as 
+\begin{equation}
+\rho_s = \frac{M_{\Delta}}{4\pi r_s^3\,} f_{\mathrm{NFW}}(c),
+\end{equation}
+where $f_{\mathrm{NFW}}$ is given by Equation \ref{eqn:f_nfw}.
+
+
+To compute the profile in Fourier space, we implement the analytic expression for the Fourier transform of an NFW profile truncated at $\lambda r_s$ for a given $\lambda$, as shown in \cite{scoccimarro_2001a}:
+\begin{equation}
+\begin{aligned}
+u(k\,| \, M, z) = \frac{M}{\rho_{m,0}} \Big\{ &\sin(q) \left[ \mathrm{Si}\left((1+\lambda c)q\right) - \mathrm{Si}(q) \right] - \frac{\sin(\lambda cq)}{(1+\lambda c)q} \\
+&+ \cos(q) \left[ \mathrm{Ci}\left((1+\lambda c)q\right) - \mathrm{Ci}(q) \right]  \Big\}  f_{\mathrm{NFW}}(\lambda c) \label{eqn:uk_nfw}.
+\end{aligned}
+\end{equation}
+
+
+Note that in the above expression, $\mathrm{Si}(x) = \int_0^x (\sin t / t) dt$ and $\mathrm{Ci}(x) = -\int_x^\infty (\cos t / t) dt$ are the standard sine integral and cosine integral, respectively. The dimensionless variable $q = k r_s$ is defined for a comoving wavenumber $k$ and scale radius $r_s$. \PJ{In our fiducial configuration, we set $\lambda=1$, which truncates the profile at $r_{200m}$ in Fourier space, and we apply the same truncation whenever it is used in other halo model components. }
+
+
+
+
+\subsection{Galaxy halo occupation distribution}  \label{subsec:hod_profiles}
+
+We implement a generalised \PJ{galaxy halo occupation distribution \citep[HOD; e.g.][]{peacock_smith_2000}} based on the model introduced in \cite{zheng_2007}, which has since been used and adapted in various other works \citep[e.g.][]{zehavi_2011, koukoufilippas_2020, zacharegkas_2022}. In addition to the standard first moment of the profile, the second moment may be used in self-correlation terms within the halo model rather than the square of the first moment. We write the first and second moments as
+\begin{align}
+u_g(r\,| \, M, z) &= \frac{1}{\bar{n}_g} \left[ N_{\mathrm{cen}}(M) + N_{\mathrm{sat}}(M) \, u_{\mathrm{sat}}(r\,| \, M, z) \right] \\
+u_{gg}(r \,| \, M, z) &= \frac{1}{\bar{n}_g^2} \left[ 2 N_{\mathrm{sat}}(M) u_{\mathrm{sat}}(r \,| \, M, z) + N_{\mathrm{sat}}^2(M) u_{\mathrm{sat}}^2(r\,| \, M, z) \right],
+\end{align}
+where $u_{\mathrm{sat}}(r\,| \, M, z)$ is the NFW profile. In each of these equations, we define the number of central galaxies $N_{\mathrm{cen}}(M)$ and the number of satellite galaxies $N_{\mathrm{sat}}(M)$ as 
+\begin{align}
+    N_{\mathrm{cen}}(M) &= \frac{1}{2} \left[ 1 + \mathrm{erf} \left( \frac{\log_{10} M - \log_{10} M_{\mathrm{min}}}{\sigma_{\log_{10} M}} \right) \right] \\
+    N_{\mathrm{sat}}(M) &= \mathrm{H}(M - M_0) N_{\mathrm{cen}}(M)  \left[ \frac{M - M_0}{M_1'} \right]^{\alpha_s} ,
+\end{align}
+where $\mathrm{H}(x)$ is the Heaviside function and $\mathrm{erf}(x) = \frac{2}{\sqrt{\pi}} \int_{0}^{x} e^{-t^2} \, \mathrm{d}t$ is the error function. This profile has several free and differentiable parameters. The central galaxy term is parametrised by $M_\text{min}$, which is the characteristic minimum mass of halos that can host a central galaxy, and $\sigma_{\text{log}_{10}M}$, which controls the width of the cutoff profile. The satellite galaxy term is parametrised by a power-law scaling index $\alpha_s$, a characteristic mass scale $M_1'$, and a mass threshold $M_0$ below which halos are generally incapable of hosting satellite galaxies. 
+
+
+
+The mean number density of galaxies $\bar{n}_g(z)$ is obtained by integrating the total HOD over the halo mass function:
+\begin{equation}
+    \bar{n}_g(z) = \int \frac{dn}{d M} \left[ N_{\mathrm{cen}}(M)  + N_{\mathrm{sat}} (M) \right] d M.
+\end{equation}
+
+
+
+
+% The effective galaxy bias, which relates the galaxy distribution to the underlying linear matter field, is
+% \begin{equation}
+% b_g(z) = \frac{1}{\bar{n}_g} \int dM\, \frac{dn}{dM}\, \left[N_{\mathrm{cen}}(M) + N_{\mathrm{sat}}(M)\right]\, b_1,
+% \end{equation}
+% where $b_1$ is the first-order halo bias. 
+
+
+
+\PJ{We define the fiducial HOD parametrisation to be the best fit of \cite{kusiak_2022} for the unWISE blue sample, specifically $(\log_{10} M_{\min},\, \sigma_{\log_{10} M},\, M_0,\, \log_{10}{M_1'},\, \alpha_s)= (11.97,\ 0.68,\ 0,\ 12.87,\ 1.30)$ with masses in units of $M_\odot$. } 
+
+%\textcolor{red}{Need to decide whether to divide by ngbar in this plot or not. } 
+
+
+\subsection{Cosmic Infrared Background}  \label{subsec:cib_profiles}
+
+
+To model the cosmic infrared background, we implement the model from \cite{shang_2012}, which parametrises infrared emission through an analytic luminosity relation. Similarly to the HOD, the CIB emissivity profile may use the second moment in self-correlation terms within the halo model rather than the square of the first moment. We write the first and second moments as
+\begin{align}
+j_\nu(r\, | \, M,z) &= \frac{1}{4\pi} \left[L_\nu^{\mathrm{cen}}(M, z) +  L_\nu^{\mathrm{sat}}(M, z) \,  u_{\mathrm{sat}}(r\, | \, M,z) \right] \\
+j_{\nu\nu'}(r\, | \, M,z) &= \frac{1}{(4\pi)^2} \Big[ L_\nu^{\mathrm{sat}}(M, z)\, L_{\nu'}^{\mathrm{sat}}(M,z) \, u_{\mathrm{sat}}^2 (r\, | \, M,z) \nonumber \\
+& \hphantom{=. \frac{1}{(4\pi)^2} \Big[} \hspace{-1.3em} + L_\nu^{\mathrm{sat}}(M,z) \, L_{\nu'}^{\mathrm{cen}}(M,z) \, u_{\mathrm{sat}}(r\, | \, M,z) \nonumber \\
+& \hphantom{=. \frac{1}{(4\pi)^2} \Big[} \hspace{-1.3em} + L_{\nu'}^{\mathrm{sat}}(M,z) \, L_\nu^{\mathrm{cen}}(M,z) \, u_{\mathrm{sat}}(r\, | \, M,z) \Big].
+\end{align}
+where $\nu$ and $\nu'$ are frequencies, and $u_{\mathrm{sat}}(r\, | \, M,z)$ is the NFW profile. The luminosity of central galaxies $L_\nu^{\mathrm{cen}}$ and the luminosity of satellite galaxies $L_\nu^{\mathrm{sat}}$ at a frequency $\nu$ are given by 
+\begin{align}
+L_\nu^{\mathrm{cen}}(M, z) &= N_{\mathrm{cen}}(M)\, L_\nu^{\mathrm{gal}}(M, z) \\
+L_\nu^{\mathrm{sat}}(M, z) &=
+\int d \ln M_s \, \frac{dN}{d \ln M_s}\, L_\nu^{\mathrm{gal}}(M_s, z),
+\end{align}
+where $N_{\mathrm{cen}}(M) = \mathrm{H}(M - M_{\min})$ with $\mathrm{H}(x)$ being the Heaviside function and $M_{\min}$ being a free parameter. The term $ \frac{dN}{d\ln M_s}$ represents the subhalo mass function as described in Section \ref{subsec:shmf}. 
+
+
+In this implementation, the galaxy luminosity is defined as
+\begin{equation}
+L_\nu^{\mathrm{gal}}(M, z) = L_0 \, \Phi(z) \, \Sigma(M)\,
+\Theta\!\left((1+z)\nu, z\right),
+\end{equation}
+where $L_0$ sets the overall luminosity amplitude and the other components are expressed as functions. These include the mass dependence of the luminosity-mass relation $\Sigma(M)$, the redshift evolution of the luminosity-mass relation $\Phi(z)$, and the CIB SED $\Theta((1+z)\nu)$, which is written as a standard modified blackbody combined with a power law decline at high frequencies. These are expressed as follows: 
+\begin{align}
+\Sigma(M) &= \frac{M}{\sqrt{2 \pi \, \sigma_{LM}^2}}
+\exp\left[
+-\frac{\left(\log_{10} M - \log_{10} M_{\mathrm{eff}}\right)^2}
+{2 \, \sigma_{LM}^2}
+\right] \\
+\Phi(z) &=
+\begin{cases}
+(1 + z)^{\delta}, & z < z_p, \\
+1, & z \ge z_p
+\end{cases} \\
+\Theta(\nu, z) &=
+\begin{cases}
+\nu^{\beta}
+B_\nu(T_d(z)) & \nu < \nu_0 \\
+\nu ^{-\gamma} & \nu \ge \nu_0.
+\end{cases}
+\end{align}
+
+
+% \Theta(\nu, z) &=
+% \begin{cases}
+% \left(\nu / \nu_0\right)^{-\gamma}, & \nu \ge \nu_0, \\
+% \left(\nu / \nu_0\right)^{\beta}
+% \dfrac{B_\nu(\nu, T_d)}{B_\nu(\nu_0, T_d)}, & \nu < \nu_0 
+% \end{cases}
+
+
+
+Here, $\Sigma(M)$ depends on the peak of the specific infrared emissivity $M_{\text{eff}}$ and the width of the range of halo masses that source the CIB emission $\sigma_{LM}^2$. The term $\Phi(z)$ is parametrised by a power law index $\delta$ and is set to unity above a plateau redshift $z_p$. The term $\Theta(\nu, z)$ depends on power law scaling indices $\beta$ and $\gamma$, $B_\nu$ is the Planck function, and the break frequency $\nu_0$ must satisfy the continuous derivative requirement 
+\begin{align}
+&\frac{d \ln \Theta(\nu, z)}{d \ln \nu} = -\gamma .
+\end{align}
+
+Finally, the redshift-dependent dust temperature 
+\begin{equation}
+    T_d(z) = T_0 (1 + z)^{\alpha}
+\end{equation}
+is parametrised by a normalisation temperature $T_0$ and a power law index $\alpha$.
+
+
+
+% Also relevant to these quantities is the mean intensity $I_\nu$, and the mean emissivity $\bar{j}_\nu(z)$:
+% \begin{align}
+% I_\nu &= \int dz \, \frac{d\chi}{dz} \, a(z) \, \bar{j}_\nu(z) \\
+% \bar{j}_\nu &= \frac{1}{4 \pi}
+% \int d\ln M \, \frac{dn}{d\ln M}
+% \left[
+% L_\nu^{\mathrm{cen}}(M, z) + L_\nu^{\mathrm{sat}}(M, z)
+% \right].
+% \end{align}
+
+%The two models primarily differ in their treatment of galaxy luminosity. We explain these differences in the following subsections. 
+
+
+
+
+In summary, our implementation of the Shang model has parameters: $L_0$, $\alpha$, $\beta$, $\gamma$, $T_0$, $M_{\mathrm{eff}}$, $\sigma_{LM}^2$, $\delta$, $z_p$, $M_{\min}$, which are all differentiable. 
+
+
+We define our fiducial CIB parametrisation to have a frequency of 545 GHz and set the CIB parameters to match the best-fit values from \cite{planck_cib_2013}. Specifically, we set $(T_0, \alpha,\ \beta,\ \gamma,\ \delta,\ M_{\mathrm{eff}}) = (24.4,\ 0.36,\ 1.75,\ 1.7,\ 3.6,\ 10^{12.6})$, with temperatures in K and masses in $M_\odot$. We also set $\sigma_{LM}^2=0.5$, $M_{\min}=0$, $L_0 = 6.4 \times 10^{-8} \mathrm{\, Jy \,Mpc^2 \, M_\odot^{-1}}$, and do not apply a plateau redshift $z_p$.  %\textcolor{red}{Need to check that this frequency-L0 pair makes sense; also units for L0}
+
+
+\subsection{Electron Pressure}  \label{subsec:pressure_profiles}
+
+
+
+We implement a generalised NFW profile \citep[GNFW;][]{gnfw_profile} to model electron pressure. The GNFW profile is parametrised by a normalisation factor $P_0$, the concentration parameter $c_{500}$, and three slope parameters. These are $\alpha, \beta, \gamma$, which describe the intermediate, outer, and inner slopes of the pressure profile, respectively. Each of these parameters is free and differentiable. A standard empirical calibration of the GNFW profile is that of \cite{arnaud_2010} for $M_{500c}$:
+\begin{equation}
+P_e(r \, | \,M,z) =
+P_{500}\,P_0\,
+\left(c_{500} x\right)^{-\gamma}
+\left[1+\left(c_{500} x\right)^\alpha\right]^{(\gamma-\beta)/\alpha}.
+\end{equation}
+
+
+Here, $x=r/\tilde{r}_{500c}$ is defined in terms of the scale radius $\tilde{r}_{500c}$ evaluated at a biased mass $\tilde{M}=M/B$ given a bias factor $B$. Furthermore, $P_{500}$ is defined as
+\begin{equation}
+P_{500}(M,z) =
+1.65 \, h_{70}^2 \,
+E(z)^{8/3}
+\left(
+\frac{\tilde{M} \, h_{70}}{3\times 10^{14}M_\odot}
+\right)^{2/3+\alpha_P}
+\left(\frac{0.7}{h}\right)^{3/2},
+\end{equation}
+where $h_{70} = h/0.7$, $\alpha_P$ is an additional mass dependence parameter, which we set to $\alpha_P=0.12$ throughout this manuscript, and $E(z)$ is the dimensionless Hubble parameter.  
+
+
+We define the fiducial parameters to match the best fit values from the \cite{planck_2013_gnfw} study, namely $(P_0, c_{500}, \gamma, \alpha, \beta) = (6.41, 1.81, 0.31, 1.33, 4.13)$. We truncate the profile at $4r_{500c}$ in Fourier space and set the hydrostatic bias term to $B=1$.
+
+
+
+\subsection{Electron Density} \label{subsec:density_profiles}
+% Electron density profiles
+
+We model the electron density profile using the formalism from \cite{battaglia_2016}. The gas density profile takes the form
+\begin{equation}
+\rho_{\mathrm{gas}}(r\, | \,M,z) =
+f_b \,\rho_{\rm crit}(z)\, \rho_0 
+\left(\frac{x}{x_c}\right)^{\gamma}
+\left[
+1+\left(\frac{x}{x_c}\right)^{\alpha}
+\right]^{-[\beta+\gamma]/\alpha},
+\end{equation}
+where $x = r/r_{200c}$ and $f_b = \Omega_b/\Omega_m$ is the baryon fraction. The electron density profile follows as
+\begin{equation}
+    n_e = \rho_{\mathrm{gas}}/(\mu_e m_p), 
+\end{equation}
+where $m_p$ is the proton mass and $\mu_e\approx1.14$ is the mean molecular weight per electron.
+
+
+In this profile, the values $x_c=0.5$ and $\gamma=-0.2$ are fixed, while the remaining parameters are calibrated on simulations and scale with mass and redshift as
+\begin{equation}
+X(M,z) =
+A_X
+\left(\frac{M}{10^{14}M_\odot}\right)^{\alpha_m^X}
+(1+z)^{\alpha_z^X},
+\qquad
+X\in\{\rho_0,\alpha,\beta\} .
+\end{equation}
+
+\PJ{As our fiducial configuration, we truncate the profile at at $r_{200c}$ in Fourier space and adopt the AGN feedback parameter set of \cite{battaglia_2016}, which sets $(A_X,\,\alpha_m^X,\,\alpha_z^X) = (4.0\times10^{3},\ 0.29,\ -0.66)$ for $\rho_0$, $(0.88,\ -0.03,\ 0.19)$ for $\alpha$, and $(3.83,\ 0.04,\ -0.025)$ for $\beta$. } 
+
+
+\section{3D N-Point Statistics in the Halo Model} \label{sec:3d_stats}
+
+HMFast can be used to compute power spectra, bispectra, and trispectra within the halo model. \PJ{To define these quantities, we first introduce the generalised halo model integral, adapting the notation of \cite{cooray_hu_2001}:}  
+\begin{equation}
+I_{a_1 \dots a_n}^m(k_1, \dots, k_n; z) = \int dM \, \frac{dn}{dM} \, b_m\prod_{j=1}^{n} u_{a_j}(k_j | M, z)
+\end{equation}
+where $\frac{dn}{dM}$ is the halo mass function, $b_m$ is the $m^\mathrm{th}$-order halo bias (where $b_0\equiv1$), and \(u_{a_j}(k_j\,|\,M,z)\) is the normalised Fourier-space profile of tracer \(a_j\). In this notation, each tracer profile \(u_{a_j}\) is associated with its corresponding wavenumber \(k_j\). 
+
+
+We compute the present-day ($z=0$) halo model power spectrum, equilateral bispectrum, and parallelogram configuration of the trispectrum, and we present the results in Figure \ref{fig:pk_bk_tk} validated against \texttt{CCL}. The top row shows the matter auto-statistics, which describe the underlying density field. The bottom row shows relevant cross-statistics that together cover every profile category, namely the matter-CIB power spectrum $P_\mathrm{m\hspace{0.025cm}CIB}$ probed by CIB-lensing studies, the bispectrum of two electron density fields and a galaxy field $B_\mathrm{eeg}$ that sources the projected-field kSZ signal, and the matter-pressure trispectrum $T_\mathrm{mymy}$ used in the covariance of lensing-tSZ cross-spectra. As \texttt{CCL} does not currently support bispectra, we use it to compute halo model integrals and combine them with HMFast's second-order bias and tree-level bispectrum. 
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{figures/pk_bk_tk.pdf}
+    \caption{From left to right, the panels show the present-day ($z=0$) halo model predictions of the power spectrum, equilateral bispectrum, and parallelogram configuration of the trispectrum at $k=k'$, with residuals against \texttt{CCL}. The top row shows matter auto-statistics, and the bottom row shows cross-statistics that together use every profile category. }
+    \label{fig:pk_bk_tk}
+\end{figure*}
+
+\subsection{Two-point statistics} \label{subsec:2pt_3d_stats}
+
+
+We can write the three-dimensional halo model power spectrum of two tracers $a$ and $b$ \PJ{following \cite{seljak_2000} as}
+\begin{equation}
+P_{ab}(k) = P^{1h}_{ab}(k) + P^{2h}_{ab}(k)
+\end{equation}
+where the 1-halo term $P^{1h}_{ab}(k)$ models correlations within the same halo and the 2-halo term $P^{2h}_{ab}(k)$ models those between two different halos. In other words, the 1-halo term captures behaviour at small radial scales, while the 2-halo term captures behaviour at large radial scales. 
+
+The individual halo terms can be expressed as 
+\begin{align}
+P^{1h}_{ab}(k) &= I_{ab}^0(k, k) \\
+P^{2h}_{ab}(k) &= I_{a}^1(k) \, I_{b}^1(k) \, P_{\text{L}}(k)
+\end{align}
+where $P_{\text{L}}$ is the linear matter power spectrum defined in earlier sections. 
+
+\PJ{For the matter power spectrum, the 1-halo term may be unphysically high in the low-$k$ regime, while the halo model underpredicts the power in the transition region between the two terms. We address these two shortcomings following \cite[][]{hmcode_2015, hmcode_2020} by multiplying the 1-halo term by a damping function such as $f(k) = 1 - \exp\left(-k^2/k_*^2\right)$ for a damping wavenumber $k_*$ and by smoothing the transition region using the formula $P = [(P^{1h})^\alpha + (P^{2h})^\alpha ]^{1/\alpha}$, where $f(k)$ and $\alpha$ may be modified by the user.}
+
+%\BB{is this implemented? I think this is valid just for matter?}
+
+\subsection{Higher-order statistics} \label{subsec:higher_order_3d_stats}
+
+\PJ{We also implement the halo model bispectrum \citep[e.g.][]{ma_fry_2000, scoccimarro_2001a} and trispectrum \citep[e.g.][]{cooray_hu_2001}.} %\BB{here you should be very clear if you have borrowed this implementations from CCL, you shouldnt have this section in this part of the paper, but in the appendix, otherwise some people will be mad... we need to be careful with this. To me the notation look exactly like ccl...}
+
+The halo model bispectrum can be defined as the sum of three halo terms for tracer profiles $a,b,c$ as
+\begin{equation}
+B_{abc}(k_1, k_2, k_3) = B^{1h}_{abc} + B^{2h}_{abc} + B^{3h}_{abc}
+\end{equation}
+where the 1-halo, 2-halo, and 3-halo terms model correlations within the same halo, between two different halos, and between three different halos, respectively. We can define these three terms as
+\begin{align}
+B^{1h}_{abc}(k_1, k_2, k_3) &= I_{abc}^0(k_1, k_2, k_3) \\
+B^{2h}_{abc}(k_1, k_2, k_3) &= I_{ab}^1(k_1, k_2) \, I_{c}^1(k_3) \, P_{\text{L}}(k_3) + \text{2 cyc.} \\
+B^{3h}_{abc}(k_1, k_2, k_3) &=  I_{a}^2(k_1) I_{b}^1(k_2) I_{c}^1(k_3) P_{\mathrm{L}}(k_2) P_{\mathrm{L}}(k_3) + \text{2 cyc.} \notag\\
+&+I_{a}^1(k_1) \, I_{b}^1(k_2) \, I_{c}^1(k_3) \, B_{\text{PT}}(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3),
+\end{align}
+where the cyclic terms account for the remaining assignments of profiles and their wavenumbers to distinct halos \PJ{and 
+\begin{equation}
+B_{\text{PT}}(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3) = 2F_2(\mathbf{k}_1, \mathbf{k}_2)\,P_{\mathrm{L}}(k_1)\,P_{\mathrm{L}}(k_2) + \text{2 cyc.}
+\label{eqn:b_pt}
+\end{equation}
+is the tree-level bispectrum from standard perturbation theory given the second-order kernel $F_2$ \citep[see][]{bernardeau_pt_2002, goroff_pt_1986}.} In HMFast, the bispectrum can be computed in any valid configuration, including equilateral, where all three wavevectors are equal in magnitude, squeezed, where one wavevector is significantly smaller than the other two, and more.  
+
+The halo model trispectrum, which is defined for four wavevectors satisfying momentum conservation $\mathbf{k}_1 + \mathbf{k}_2 + \mathbf{k}_3 + \mathbf{k}_4 = 0$, can be expressed as the sum of four halo terms for tracer profiles $a,b,c,d$ as
+\begin{equation}
+T_{abcd}(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3, \mathbf{k}_4) = T^{1h}_{abcd} + T^{2h}_{abcd}  + T^{3h}_{abcd} + T^{4h}_{abcd}
+\end{equation}
+where the $i^\mathrm{th}$ term models correlations between $i$ different halos.
+
+We define the terms as
+\begin{align}
+T^{1h}_{abcd} &= I_{abcd}^0(k_1, k_2, k_3, k_4) \label{eqn:t_1h} \\
+T^{2h}_{abcd} &= I_{abc}^1(k_1, k_2, k_3) \, I_{d}^1(k_4) \, P_{\text{L}}(k_4) + \text{perms.} \notag \\
+&+ I_{ab}^1(k_1, k_2) \, I_{cd}^1(k_3, k_4) \, P_{\text{L}}(k_{12}) + \text{perms.} \label{eqn:t_2h} \\
+T^{3h}_{abcd} &= I_{ab}^1(k_1, k_2) \, I_{c}^1(k_3) \, I_{d}^1(k_4) \, B_{\text{PT}}(\mathbf{k}_{12}, \mathbf{k}_3, \mathbf{k}_4) + \text{perms.} \label{eqn:t_3h}\\
+T^{4h}_{abcd} &= I_{a}^1(k_1) \, I_{b}^1(k_2) \, I_{c}^1(k_3) \, I_{d}^1(k_4) \, T_{\text{PT}}(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3, \mathbf{k}_4) \label{eqn:t_4h}
+\end{align}
+where  $\mathbf{k}_{ij} \equiv \mathbf{k}_i + \mathbf{k}_j$ and the permutations account for the remaining assignments of profiles and their wavenumbers to distinct halos. The first line of the 2-halo term is referred to as $T^{2h,(3+1)}_{abcd}$, as it models the scenario with three points within the halo and one point in a different halo, while the second line is referred to as $T^{2h,(2+2)}_{abcd}$, as it models the scenario with two points inside the halo and two points in a different halo. \PJ{Finally, $T_{\mathrm{PT}}$ is the tree-level trispectrum from standard perturbation theory \citep[see][]{bernardeau_pt_2002, goroff_pt_1986}:
+\begin{align}
+&T_{\mathrm{PT}}(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3, \mathbf{k}_4) = \notag \\
+&\quad 4F_2(\mathbf{k}_{13}, -\mathbf{k}_1)\,F_2(\mathbf{k}_{13}, \mathbf{k}_2)\,P_{\mathrm{L}}(k_1)\,P_{\mathrm{L}}(k_2)\,P_{\mathrm{L}}(k_{13}) + \text{11 perms.} \notag \\
+&\quad + 6F_3(\mathbf{k}_1, \mathbf{k}_2, \mathbf{k}_3)\,P_{\mathrm{L}}(k_1)\,P_{\mathrm{L}}(k_2)\,P_{\mathrm{L}}(k_3) + \text{3 perms.},
+\label{eqn:t_pt}
+\end{align}
+where $F_3$ is the third-order kernel from perturbation theory.}
+
+In the current release, HMFast's implementation of the trispectrum \PJ{follows that of \texttt{CCL} \citep{ccl_software}, which is restricted to the parallelogram configuration and is relevant for computing covariances.} The parallelogram configuration fixes $\mathbf{k}_1 = -\mathbf{k}_2 $ and $\mathbf{k}_3 = -\mathbf{k}_4$, so that the trispectrum depends only on two wavenumbers and the angle $\theta$ between their wavevectors, causing certain permutations to vanish. Each term above is then isotropised by averaging over $\theta$ following \cite{cov_ssc_takada_2013}. 
+
+
+\subsection{3D correlation functions}
+
+HMFast computes the 3D two-point correlation function, which is related to the power spectrum via a Hankel transform as
+\begin{equation}
+\xi_{ab}(r) = \frac{1}{2\pi^2} \int_0^\infty dk \, k^2 P_{ab}(k) \, j_0(kr)
+\end{equation}
+where $j_0(x) = \sin(x)/x$ is the zeroth-order spherical Bessel function. 
+
+
+
+
+\section{Tracers and Projected Statistics}\label{sec:projected_stats}
+
+
+In this section, we describe the methods used by HMFast to compute summary statistics in angular multipole space by projecting 3D statistics along the line of sight. These include angular power spectra and higher-order statistics, as well as the correlation functions and covariances derived from them. 
+
+HMFast computes angular power spectra in two ways: the halo model approach and the linear bias approach. In the former, the 3D power spectrum is the halo model power spectrum defined in Section \ref{subsec:2pt_3d_stats}, which requires an integral over halo mass and supports every tracer in the library. In the latter, we use the fact that some observables such as galaxies trace the matter field through a mass-independent bias, while others such as lensing trace it directly. This means that the 3D power spectrum can be written as $b_a(z) b_b(z)P_m(k,z)$, where $P_m(k,z)$ is either the linear or non-linear matter power spectrum and $b_a(z)$ is the bias associated with tracer $a$. This removes the need for an integral over mass and makes the computation faster, but it does not apply to all tracers. Throughout this section, we primarily describe the halo model formalism, and note which tracers support the linear bias approach in Table \ref{tab:tracers}.
+
+
+
+
+\subsection{Line-of-sight projection and the Limber approximation}\label{subsec:limber}
+
+For two tracers $a$ and $b$ with radial kernels $W_a(\chi)$ and $W_b(\chi)$, the general form of the angular power spectrum is given by
+\begin{equation}
+\begin{split}
+    C_\ell^{ab} = {} & \frac{2}{\pi}\int dk\,k^2 \int d\chi_1\, d\chi_2\; P_{ab}(k,\chi_1,\chi_2) \\
+    & \times \Big[\hat{W}^a_\ell(\chi_1)\, j_\ell^{(n_a)}(k\chi_1)\Big] \Big[\hat{W}^b_\ell(\chi_2)\, j_\ell^{(n_b)}(k\chi_2)\Big],
+\end{split}
+    \label{eqn:cl_exact}
+\end{equation}
+where $P_{ab}(k,\chi_1,\chi_2)$ is the unequal-time power spectrum of the two tracers which we define in Section~\ref{subsec:nonlimber}. We also define
+\begin{equation}
+    \hat{W}^a_\ell(\chi) \equiv f_\ell^a\, W_a(\chi)
+    \label{eqn:w_hat}
+\end{equation}
+as the contribution of tracer $a$ given its $\ell$-dependent prefactor $f_\ell^a$, which is unity for scalar fields, $\ell(\ell+1)$ for fields given by the angular Laplacian of the potential, and $\sqrt{(\ell+2)!/(\ell-2)!}$ for spin-2 fields. The term $j_\ell^{(n)}(k\chi)$ is the spherical Bessel function or its $n^{\mathrm{th}}$ derivative, where for tracers sourced through the Poisson equation it is replaced by $j_\ell(k\chi)/(k\chi)^2$. These terms arise from expanding each Fourier mode into Bessel functions and spherical harmonics, where angular derivatives act on spherical harmonics to produce $f_\ell$, and radial derivatives modify the Bessel term. We list the prefactor, Bessel term, and kernel for each tracer in Table \ref{tab:tracers}, and whether it supports the linear bias approach. 
+
+
+Evaluating the result of Equation~\ref{eqn:cl_exact} requires a double integral for every multipole $\ell$ and is computationally expensive. It is therefore common to invoke the Limber approximation \citep{limber_1954,afshordi_2004}, which replaces the oscillatory spherical Bessel function with a scaled Dirac delta function, $ j_\ell(k\chi) \approx \sqrt{\frac{\pi}{2\ell+1}}\,\delta_{\mathrm{D}}\!\left(\ell+\frac{1}{2}-k\chi\right)$, which is most accurate at high $\ell$ and for wide radial kernels that vary slowly compared to the oscillation scale of $j_\ell$. Under this approximation, $k$ and $\chi$ become related via $k=(\ell+1/2)/\chi$, and the double integral in Equation~\ref{eqn:cl_exact} collapses to a single line-of-sight integral
+\begin{equation}
+    C_\ell^{ab} = \int \frac{d\chi}{\chi^2}\; \hat{W}^a_\ell(\chi)\,\hat{W}^b_\ell(\chi)\; P_{ab}\!\left(\frac{\ell+1/2}{\chi},\,z\right)
+    \label{eqn:cl_limber_general}
+\end{equation}
+that depends only on the equal-time 3D power spectrum $P_{ab}(k,z)$, which can either computed with the halo model or the linear bias approach.
+
+
+
+For N-point angular statistics such as the halo model bispectrum or trispectrum, we generalise Equation~\ref{eqn:cl_limber_general} by replacing the 3D power spectrum with its higher-order equivalent, generalising $d\chi/\chi^2$ as $d\chi/\chi^{2(N-1)}$, and inserting the appropriate product of N tracer kernels. Currently, higher-order statistics in HMFast are computed using the halo model and assume the Limber approximation at all scales.
+
+\begin{figure*}
+    \centering
+    \includegraphics[width=\textwidth]{figures/cl_corner_5x5_nonlimber.pdf}
+    \caption{Halo model auto- and cross-angular power spectra of cosmic shear ($\gamma$), CMB lensing ($\kappa_\mathrm{CMB}$), galaxy clustering ($\delta_g$), \PJ{the CIB in $\mathrm{Jy\,sr^{-1}}$ at 545 GHz }($\mathrm{CIB}_{545}$), and the tSZ effect ($y$). Each panel shows $\ell(\ell+1)C_\ell/2\pi$ for HMFast, split into its 1-halo and 2-halo terms, and the total from \texttt{CCL}, while diagonals contain fractional residuals compared to \texttt{CCL}. The vertical line in each panel represents the multipole below which the two codes cease to assume the Limber approximation. }
+    \label{fig:cl_corner}
+\end{figure*}
+
+
+
+
+\subsection{Beyond the Limber approximation}\label{subsec:nonlimber}
+
+While the Limber approximation provides substantial speed increases, its accuracy is less reliable in certain regimes, particularly at low $\ell$. HMFast also provides a non-Limber method for computing angular power spectra using the $\texttt{SwiftC}_\ell$ algorithm \citep{swiftcl_reymond_2026}, which evaluates Equation~\ref{eqn:cl_exact} exactly and is optimised for GPU-accelerated code. This algorithm factorises the power spectrum relative to a reference redshift $z_{\mathrm{fid}}$,
+\begin{equation}
+    P(k,\chi_1,\chi_2) = P(k,z_{\mathrm{fid}})\,D(k,z(\chi_1))\,D(k,z(\chi_2))
+    \label{eqn:swiftcl_decomp}
+\end{equation}
+where $D(k,z(\chi)) = \sqrt{P(k,z(\chi))/P(k,z_{\mathrm{fid}})}$. This factorisation separates the wavenumber $k$ and comoving distance $\chi$ dependence, decoupling the double projection integral in Equation~\ref{eqn:cl_exact} into two independent single-variable integrals. 
+
+
+The $\texttt{SwiftC}_\ell$ algorithm was originally designed for linearly biased tracers rather than the halo model. However, we generalise the approach to the halo model by applying Equation~\ref{eqn:swiftcl_decomp} to the linear matter power spectrum in the 2-halo term and computing the 1-halo term via the Limber approximation. \PJ{This treatment is justified by the fact that the 1-halo term is approximately scale-independent on large scales where non-Limber effects arise, and follows previous studies that apply non-Limber corrections only to the 2-halo term \citep[e.g.][]{hill_pajer_2013, lacasa_2018} or to the linear part of the matter power spectrum \citep[e.g.][]{non_limber_fkem_2020}. We show that this has a negligible effect on the resulting angular power spectrum in Appendix~\ref{app:n5k_nonlimber}.}  %\BB{here you need to explain why this approach is sensible, and show some plot.... } 
+
+
+\subsection{Angular correlation functions}
+
+
+Angular power spectra can also be transformed into real-space angular correlation functions. For two tracers $a$ and $b$ with spins $s_a$ and $s_b$, the angular correlation function at separation $\theta$ is
+\begin{equation}
+    \xi^{ab}_{\pm}(\theta) = \sum_{\ell} \frac{2\ell+1}{4\pi}\, C_\ell^{ab}\, d^{\,\ell}_{s_a,\pm s_b}(\theta),
+    \label{eqn:xi_angular}
+\end{equation}
+where $d^{\,\ell}_{mn}$ are the Wigner-$d$ matrices \citep[e.g.][]{correlations_ng_liu_1999,correlations_chon_2004,correlations_asgari_2021}. In the small-angle limit, $d^{\,\ell}_{mn}(\theta)\to J_{m-n}(\ell\theta)$, and Equation \ref{eqn:xi_angular} can be approximated using a Hankel transform
+\begin{equation}
+    \xi^{ab}_{\pm}(\theta) = \int \frac{d\ell\,\ell}{2\pi}\, C_\ell^{ab}\, J_{s_a \mp s_b}(\ell\theta).
+    \label{eqn:xi_flat}
+\end{equation}
+HMFast implements both the full expression and the small-angle approximation.
+
+
+\subsection{Tracer definitions}\label{subsec:tracer_defs}
+
+
+In this section, we define the different tracers supported by HMFast through their radial kernel $W(z)$, which weights the contribution of each redshift along the line of sight to the observed signal, and, when used in the halo model, their associated halo profile.
+
+We illustrate auto- and cross-spectra for five of these tracers in Figure \ref{fig:cl_corner}. In each panel, we assume the Limber approximation at high $\ell$ and switch to the non-Limber method once the error exceeds $0.1\%$. We benchmark against \texttt{CCL}, which implements the FKEM non-Limber method \citep{non_limber_fkem_2020}. We define the fiducial tracer configuration as follows. We use the fourth source bin of DES Y3 \citep{desy3_abbott_2022} for cosmic shear, a source plane at the emulated $z_*$ for CMB lensing, and the redshift distribution of the unWISE blue sample \citep{unwise_krolewski_2020} for galaxy clustering. The CIB and tSZ are integrated over $0\leq z\leq 5$. We omit the kSZ tracer, as this is not supported in the current version of \texttt{CCL}. 
+
+
+\begin{table}
+\centering
+\caption{\PJ{The $\ell$-dependent prefactor, Bessel term, and radial kernel of each tracer contribution in Equation~\ref{eqn:cl_exact}, and whether it can be used with the linear bias approach.} } %\BB{are you using these bessel terms and prefactors anywhere? if so can you say where?}
+\label{tab:tracers}
+\small
+\begin{tabular}{@{}llllc@{}}
+\toprule
+\textbf{Tracer} & \textbf{Prefactor} & \textbf{Bessel term} & \textbf{Kernel} & \textbf{Lin.\ bias} \\
+\midrule
+Cosmic shear  & $\sqrt{\frac{(\ell+2)!}{(\ell-2)!}}$ & $\frac{j_\ell(k\chi)}{(k\chi)^2}$ & $W_{\gamma}$              & Yes \\
+\quad + IA    & $\sqrt{\frac{(\ell+2)!}{(\ell-2)!}}$ & $\frac{j_\ell(k\chi)}{(k\chi)^2}$ & $W_g^{\mathrm{IA}}$         & Yes \\
+\midrule
+CMB lensing   & $\ell(\ell+1)$                       & $\frac{j_\ell(k\chi)}{(k\chi)^2}$ & $W_{\kappa_{\mathrm{CMB}}}$ & Yes \\
+\midrule
+Galaxies      & $1$                                  & $j_\ell(k\chi)$                   & $W_g$                       & Yes \\
+\quad + RSD   & $1$                                  & $j_\ell''(k\chi)$                 & $W_g^{\mathrm{RSD}}$        & Yes \\
+\quad + Mag.  & $\ell(\ell+1)$                       & $\frac{j_\ell(k\chi)}{(k\chi)^2}$ & $W_g^{\mathrm{mag}}$        & Yes \\
+\midrule
+CIB           & $1$                                  & $j_\ell(k\chi)$                   & $W_{\mathrm{CIB}}$          & No \\
+tSZ           & $1$                                  & $j_\ell(k\chi)$                   & $W_\mathrm{tSZ}$            & No \\
+kSZ           & $1$                                  & $j_\ell(k\chi)$                   & $W_\mathrm{kSZ}$            & No \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+
+\subsubsection{Galaxy weak lensing}\label{subsubsec:tracer_lensing}
+
+\PJ{Weak lensing distorts the observed shapes of background galaxies through the gravitational potential of intervening matter. We model this through the kernel }
+\begin{equation}
+    W_{\gamma}(z) = \frac{3}{2} \left(\frac{H_0}{c}\right)^2\Omega_m  (1+z) \chi(z) \,I_s(z),
+    \label{eqn:w_kappa_g}
+\end{equation}
+where
+\begin{equation}
+    I_s(z) = \int_z^\infty dz_s\;\varphi'(z_s)\,\frac{\chi(z_s)-\chi(z)}{\chi(z_s)}
+    \label{eqn:I_s}
+\end{equation}
+is the lensing efficiency integral over the normalised source redshift distribution $\varphi'(z_s)$. In the halo model, this tracer must be paired with a dark matter density profile as shown in Section \ref{subsec:matter_profiles}.  
+
+
+\PJ{Galaxy shapes are also intrinsically aligned with the surrounding tidal field, which contaminates the lensing signal. We compute this intrinsic alignment via the non-linear alignment \citep[NLA;][]{nla_hirata_2004,nla_bridle_2007} model. The kernel is defined as} 
+\begin{equation}
+    W_g^{\mathrm{IA}}(z) = -A_{\mathrm{IA}}(z)\,C_1\,\rho_{\mathrm{crit},0}\,\frac{\Omega_m}{D(z)}\,W_n(z),
+    \label{eqn:w_ia}
+\end{equation}
+where $C_1=5\times10^{-14}\,h^{-2}\,M_\odot^{-1}\,\mathrm{Mpc}^3$ is the \citet{nla_hirata_2004} normalisation constant and $A_{\mathrm{IA}}(z)$, commonly parametrised as $A_{\mathrm{IA}}(z)=A[(1+z)/(1+z_0)]^\eta$, is the redshift-dependent NLA amplitude with prefactor $A$, slope $\eta$, and reference redshift $z_0$. The kernel $W_n(z)$ takes the form of Equation \ref{eqn:w_g} but for this tracer's own source distribution. \PJ{Other models, such as tidal alignment and tidal torquing \citep[TATT;][]{tatt_blazek_2019}, which adds quadratic tidal torquing terms and a density weighting of the alignment signal, are left to future work.  }\textcolor{red}{MIght want to add a few words on NLA.}
+
+\subsubsection{CMB lensing}\label{subsubsec:tracer_cmblensing}
+
+\PJ{The gravitational potential of intervening matter also deflects CMB photons travelling from the surface of last scattering. It has the kernel}
+\begin{equation}
+    W_{\kappa_{\mathrm{CMB}}}(z) = \frac{3}{2}\left(\frac{H_0}{c}\right)^2\Omega_m (1+z) \chi(z)\,\frac{\chi(z_*)-\chi(z)}{\chi(z_*)},
+    \label{eqn:w_cmb_kappa}
+\end{equation}
+where $z_*$ is the redshift of the surface of last scattering. This equation can be recovered from Equation~\ref{eqn:w_kappa_g}--\ref{eqn:I_s} in the limit $\varphi'(z_s)=\delta_{\mathrm{D}}(z_s-z_*)$. When used in the halo model, this tracer must be paired with a dark matter density profile as shown in Section \ref{subsec:matter_profiles}.  
+
+
+
+\subsubsection{Galaxy clustering}\label{subsubsec:tracer_galaxy}
+
+\PJ{We model the projected number density of galaxies with the kernel} 
+\begin{equation}
+    W_g(z) = \frac{H(z)}{c}\,\varphi'(z), 
+    \label{eqn:w_g}
+\end{equation}
+where $\varphi'(z)$ is the normalised source redshift distribution. 
+
+In the halo model, this tracer is paired with a halo occupation distribution as shown in Section~\ref{subsec:hod_profiles}.
+
+Two additional, independent terms may be added to this density term. Redshift-space distortions, \PJ{which occur when peculiar velocities shift the observed redshifts of galaxies}, contribute an additive kernel
+\begin{equation}
+    W_g^{\mathrm{RSD}}(z) = -f(z)\,W_g(z).
+    \label{eqn:w_g_rsd}
+\end{equation}
+while magnification bias, \PJ{the lensing-induced change in observed galaxy number density,}  contributes a term with the same functional form as a lensing convergence kernel (Equation~\ref{eqn:w_kappa_g}), weighted by the magnification-bias slope $s(z)$,
+\begin{equation}
+    W_g^{\mathrm{mag}}(z) = -\frac{3}{2}\left(\frac{H_0}{c}\right)^2\Omega_m (1+z) \chi(z)\,I_s^{\mathrm{mag}}(z),
+    \label{eqn:w_g_mag}
+\end{equation}
+where $I^{\mathrm{mag}}_s(z)$ is defined as 
+\begin{equation}
+    I_s^{\mathrm{mag}}(z) = \int_z^\infty dz_s\;\big(2-5s(z_s)\big)\varphi'(z_s)\,\frac{\chi(z_s)-\chi(z)}{\chi(z_s)}.
+    \label{eqn:I_s_mag}
+\end{equation}
+
+
+
+\subsubsection{Cosmic infrared background}\label{subsubsec:tracer_cib}
+
+\PJ{The CIB tracer, which describes the integrated infrared emission from unresolved dusty star-forming galaxies, is modelled with the kernel}
+\begin{equation}
+    W_{\mathrm{CIB}}(z) = \frac{1}{1+z}.
+    \label{eqn:w_cib}
+\end{equation}
+This tracer can only be used in the halo model, where it is paired with a CIB emissivity profile as shown in Section~\ref{subsec:cib_profiles}. 
+
+
+\subsubsection{Thermal Sunyaev-Zel'dovich effect}\label{subsubsec:tracer_tsz}
+
+\PJ{The tSZ effect distorts the CMB spectrum through inverse Compton scattering of CMB photons off hot electrons, which we model with the kernel}
+\begin{equation}
+    W_{\mathrm{tSZ}}(z) = \frac{\sigma_T}{m_ec^2}\,\frac{1}{1+z}.
+    \label{eqn:w_tsz}
+\end{equation}
+This tracer can only be used in the halo model, where it is paired with an electron pressure profile as shown in Section \ref{subsec:pressure_profiles}.
+
+\subsubsection{Kinetic Sunyaev-Zel'dovich effect}\label{subsubsec:tracer_ksz}
+
+\PJ{The kSZ effect, which arises from CMB photons scattering off free electrons with bulk peculiar velocities,} is sourced by the free electron density modulated by the line-of-sight peculiar velocity, $\Theta_{\mathrm{kSZ}} = -\frac{\sigma_T}{c}\int d\ell\;n_e(r)\,v_\parallel(r)$. Under the assumption that gas within a halo moves coherently with the bulk flow, the velocity factors out of the integral and is replaced by its root-mean-squared value, giving a kernel
+\begin{equation}
+    W_{\mathrm{kSZ}}(z) = \frac{\sigma_T}{c}\,\frac{v_{\mathrm{rms}}(z)}{1+z},
+    \label{eqn:w_ksz}
+\end{equation}
+where
+\begin{equation}
+v_{\mathrm{rms}}^2(z) = \frac{(aHf)^2}{3} \int \frac{d^3k}{(2\pi)^3 } \frac{P_L(k)}{k^2}
+\end{equation}
+is the variance of the line-of-sight peculiar velocity given the scale factor $a$, the Hubble parameter $H$, and the growth rate $f$.
+
+This tracer can only be used in the halo model, where it is paired with a electron density profile as shown in Section \ref{subsec:density_profiles}.
+
+
+
+% \subsection{Covariances}\label{subsec:covariances}
+
+% HMFast can be used to compute covariances of the angular power spectra defined above \PJ{following a similar approach to the covariance pipeline implemented in \texttt{CCL}}. The total covariance of an observable can be decomposed into three terms \citep[e.g.][]{cov_g_knox_1995, cov_cng_takada_jain_2009, cov_ssc_takada_2013}. The Gaussian covariance $\mathrm{Cov}_\mathrm{G}(\ell_1, \ell_2)$ represents the fundamental statistical uncertainty driven by cosmological density fluctuations and observational noise. The connected non-Gaussian covariance $\mathrm{Cov}_\mathrm{cNG}(\ell_1, \ell_2)$ is sourced by the halo model trispectrum and represents mode-coupling variance within the survey volume. The super-sample covariance $\mathrm{Cov}_\mathrm{SSC}(\ell_1, \ell_2)$ represents the variance missed due to fluctuations larger than the survey footprint itself. 
+
+
+% \textcolor{red}{Remove ssc, etc}
+% The full covariance matrix takes the form
+% \begin{equation}
+%     \mathrm{Cov}(\ell_1, \ell_2) =  \mathrm{Cov}_\mathrm{G}(\ell_1, \ell_2)  +  \mathrm{Cov}_\mathrm{cNG}(\ell_1, \ell_2) +  \mathrm{Cov}_\mathrm{SSC}(\ell_1, \ell_2) ,
+% \end{equation}
+% and the three terms can be expressed as
+% \begin{align}
+%    \mathrm{Cov}_{\mathrm{G}}(\ell_1,\ell_2)
+%     &=
+%     \frac{\delta_{\ell_1\ell_2}}
+%     {(2\ell_1+1)\,f_{\mathrm{sky}}\,\Delta\ell}
+%     \left[
+%         \tilde{C}_{\ell_1}^{ac}\tilde{C}_{\ell_1}^{bd}
+%         +
+%         \tilde{C}_{\ell_1}^{ad}\tilde{C}_{\ell_1}^{bc}
+%     \right], \label{eqn:cov_g} \\
+%      \mathrm{Cov}_{\mathrm{cNG}}(\ell_1,\ell_2) &= \frac{1}{4\pi f_{\mathrm{sky}}} \bar{T}^{abcd}(\ell_1, \ell_2) \label{eqn:cov_cng} \\
+%     \mathrm{Cov}_{\mathrm{SSC}}(\ell_1,\ell_2)
+%     &=
+%     \int d\chi\,
+%     \sigma_B^2(\chi)\,
+%     \frac{\partial C_{\ell_1}^{ab}}{\partial \delta_B(\chi)}
+%     \frac{\partial C_{\ell_2}^{cd}}{\partial \delta_B(\chi)}, \label{eqn:cov_ssc}
+% \end{align}
+% where $f_{\mathrm{sky}}$ is the observed sky fraction, $\delta_{\ell_1\ell_2}$ is the Kronecker delta, $\Delta\ell$ is the width of the multipole bins, and $\tilde{C}_{\ell}^{ab} = C_{\ell}^{ab} + N_{\ell}^{ab}$ represents the angular power spectrum with noise $ N_{\ell}^{ab}$ added. In the connected non-Gaussian term, $\bar{T}_{abcd}(\ell_1, \ell_2)$ is the angle averaged halo model trispectrum in the parallelogram configuration described in Section \ref{subsec:higher_order_3d_stats}. In the super-sample covariance term, $\frac{\partial C_{\ell_2}}{\partial \delta_B(\chi)}$ is the response of the angular power spectrum to the long-wavelength background density fluctuation $\delta_B$ at comoving distance $\chi$, which we compute following \cite{cov_ssc_takada_2013}. Moreover, $\sigma_B^2$ is the variance of $\delta_B$ over the survey footprint, which we express as
+% \begin{equation}
+%     \sigma_B^2 =
+%     \int \frac{d^3 k}{(2\pi)^3}
+%     P_\mathrm{L}(k)
+%     \left|W(\mathbf{k})\right|^2,
+% \end{equation}
+% where $W(\mathbf{k})$ is the Fourier transform of the survey window function. 
+% \BB{what survey window function have you implemented? integrals should have bounds}
+
+
+\section{Performance and technical benchmarks} \label{sec:performance}
+
+
+In this section, we demonstrate HMFast's speed and differentiability. Unless specified otherwise, all evaluation times throughout this manuscript are obtained using JAX v0.10.0 combined with 8 physical cores of an AMD Ryzen Threadripper PRO 9995WX for CPU benchmarks and an Nvidia RTX Pro 6000 for GPU benchmarks.  %We select the fiducial configurations of the previous sections, except that timed evaluations use cosmological and profile parameters drawn uniformly within the emulator-supported ranges, as in inference. 
+
+
+
+\subsection{Speed and execution time}
+
+% ---- cost-breakdown bars: one colour per category; dark and light alternate along a bar ----
+\definecolor{cEmu}{HTML}{1F1F1F}
+\definecolor{cCosmo}{HTML}{969696}
+\definecolor{cHalo}{HTML}{2166AC}
+\definecolor{cProf}{HTML}{92C5DE}
+\definecolor{cProj}{HTML}{F4A582}
+\definecolor{cOth}{HTML}{D9D9D9}
+\newlength{\costw}\setlength{\costw}{22mm}  % bar length
+\def\costh{1.8}\def\costgap{0.6}           % bar height and gap (pt)
+\def\costhh{5.9}                          % header key box height (pt)
+\def\costraise{7.6pt}                      % lifts the key into the hardware row above it
+% \costrow{slot}{Cosmology (emulator)}{Cosmology (non-emulator)}{Halo model (excl.\ profiles)}{Halo profiles}{Projection}: one bar in slot 0 (top) to 3
+\newcommand{\costrow}[6]{%
+  \pgfmathsetmacro\cy{-(#1)*(\costh+\costgap)}\pgfmathsetmacro\cyy{\cy+\costh}\def\cprev{0}%
+  \pgfmathsetmacro\cnext{\cprev+#2}\fill[cEmu] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%
+  \pgfmathsetmacro\cnext{\cprev+#3}\fill[cCosmo] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%
+  \pgfmathsetmacro\cnext{\cprev+#4}\fill[cHalo] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%
+  \pgfmathsetmacro\cnext{\cprev+#5}\fill[cProf] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%
+  \pgfmathsetmacro\cnext{\cprev+#6}\fill[cProj] (\cprev,\cy) rectangle (\cnext,\cyy);\let\cprev\cnext%
+  \fill[cOth] (\cprev,\cy) rectangle (100,\cyy);
+  \draw[line width=0.2pt,gray!70] (0,\cy) rectangle (100,\cyy);}
+% \costnone{slot}: no entry in this slot
+\newcommand{\costnone}[1]{\pgfmathsetmacro\cy{-(#1)*(\costh+\costgap)+0.5*\costh}%
+  \draw[line width=0.3pt,gray!60] (42,\cy) -- (58,\cy);}
+\newcommand{\costcell}[1]{\begin{tikzpicture}[x=0.01\costw,y=1pt,baseline={([yshift=-0.6ex]current bounding box.center)}]#1\end{tikzpicture}}
+% header key: the three slots, labelled
+\newcommand{\costhead}{\begin{tikzpicture}[x=0.01\costw,y=1pt,baseline={([yshift=-0.6ex]current bounding box.center)}]
+  \foreach \i/\t in {0/{CPU, fixed}, 1/{GPU, fixed}, 2/{CPU, varying}, 3/{GPU, varying}}{
+    \pgfmathsetmacro\cy{-\i*(\costhh+\costgap)}
+    \draw[line width=0.2pt,gray!70,fill=gray!8] (0,\cy) rectangle (100,\cy+\costhh);
+    \node[font=\scriptsize,inner sep=0] at (50,\cy+0.5*\costhh) {\strut\t};}
+\end{tikzpicture}}
+\newcommand{\costkey}[1]{\tikz[baseline=-0.6ex]\filldraw[fill=#1,draw=gray!70,line width=0.2pt] (0,-2pt) rectangle (8pt,2pt);}
+\newcommand{\barsep}{\arrayrulecolor{black!18}\cmidrule[0.2pt]{1-8}\arrayrulecolor{black}}
+
+\begin{table*}
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\renewcommand{\arraystretch}{1.25}
+\setlength{\aboverulesep}{1pt}\setlength{\belowrulesep}{1pt}
+\caption{Median execution times of HMFast over 1000 sequential calls, with the interquartile range, for a fixed and varying cosmology, computed with 8 physical cores of an AMD Ryzen Threadripper PRO 9995WX (CPU) and an Nvidia RTX Pro 6000 (GPU). All quantities use \texttt{float64} precision and output grids with size $N_m=N_z=50$ and $N_k=N_\ell=100$, except trispectra, where $N_k=N_\ell=20$. We compare CPU times with \texttt{CCL} for reference where a directly comparable public function exists. The final column shows the approximate division of HMFast's time across different modules.  \BB{Tll should not have both l's the same... note l and l prime otherwise it looks like compute the diag only}}
+\label{tab:execution_time}
+\begin{tabular}{lccccccc}
+\toprule
+ & \multicolumn{3}{c}{\textbf{Fixed cosmology (ms)}} & \multicolumn{3}{c}{\textbf{Varying cosmology (ms)}} & \textbf{Cost breakdown} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-8}
+ & \multicolumn{2}{c}{CPU} & GPU & \multicolumn{2}{c}{CPU} & GPU & \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-4}\cmidrule(lr){5-6}\cmidrule(lr){7-7}
+\textbf{Operation} & HMFast & \texttt{CCL} & HMFast & HMFast & \texttt{CCL} & HMFast & \smash{\raisebox{\costraise}{\costhead}} \\
+\midrule
+$H(z)$ & -- & -- & -- & $0.1878^{+0.0064}_{-0.0049}$ & -- & $0.184^{+0.013}_{-0.006}$ & \costcell{\costnone{0}\costnone{1}\costrow{2}{100.0}{0.0}{0.0}{0.0}{0.0}\costrow{3}{100.0}{0.0}{0.0}{0.0}{0.0}} \\
+\barsep
+$P_{\mathrm{L}}(k,z)$ & -- & -- & -- & $0.4512^{+0.0059}_{-0.0059}$ & -- & $0.2239^{+0.0072}_{-0.0063}$ & \costcell{\costnone{0}\costnone{1}\costrow{2}{100.0}{0.0}{0.0}{0.0}{0.0}\costrow{3}{100.0}{0.0}{0.0}{0.0}{0.0}} \\
+\midrule
+$\sigma(M,z)$ & $0.417^{+0.020}_{-0.015}$ & $0.2440^{+0.0052}_{-0.0028}$ & $0.1552^{+0.0075}_{-0.0030}$ & $1.995^{+0.048}_{-0.054}$ & $21.17^{+0.35}_{-0.30}$ & $0.2947^{+0.0037}_{-0.0034}$ & \costcell{\costrow{0}{0.0}{99.7}{0.0}{0.0}{0.0}\costrow{1}{0.0}{95.8}{0.0}{0.0}{0.0}\costrow{2}{77.0}{23.0}{0.0}{0.0}{0.0}\costrow{3}{51.8}{46.2}{0.0}{0.0}{0.0}} \\
+\barsep
+$dn/d\ln M(M,z)$ & $0.505^{+0.006}_{-0.028}$ & $1.476^{+0.084}_{-0.010}$ & $0.500^{+0.010}_{-0.007}$ & $2.02^{+0.06}_{-0.25}$ & $18.24^{+0.24}_{-0.28}$ & $0.6001^{+0.0086}_{-0.0049}$ & \costcell{\costrow{0}{9.9}{80.9}{9.0}{0.0}{0.0}\costrow{1}{45.7}{37.4}{15.3}{0.0}{0.0}\costrow{2}{77.2}{20.4}{2.3}{0.0}{0.0}\costrow{3}{64.5}{24.9}{9.6}{0.0}{0.0}} \\
+\barsep
+$b_1(M,z)$ & $0.479^{+0.005}_{-0.026}$ & $0.555^{+0.004}_{-0.028}$ & $0.442^{+0.011}_{-0.005}$ & $1.84^{+0.24}_{-0.10}$ & $17.27^{+0.23}_{-0.24}$ & $0.5634^{+0.0074}_{-0.0047}$ & \costcell{\costrow{0}{7.4}{92.2}{0.2}{0.0}{0.0}\costrow{1}{51.2}{47.0}{0.0}{0.0}{0.0}\costrow{2}{79.0}{20.9}{0.1}{0.0}{0.0}\costrow{3}{69.5}{29.4}{0.0}{0.0}{0.0}} \\
+\midrule
+$u_{\mathrm{NFW}}(k,M,z)$ & $1.608^{+0.011}_{-0.010}$ & $9.43^{+0.29}_{-0.33}$ & $0.4167^{+0.0051}_{-0.0031}$ & $1.848^{+0.020}_{-0.019}$ & $17.96^{+0.82}_{-0.34}$ & $0.4613^{+0.0090}_{-0.0067}$ & \costcell{\costrow{0}{1.3}{0.0}{0.0}{98.6}{0.0}\costrow{1}{19.5}{0.0}{0.0}{79.5}{0.0}\costrow{2}{12.8}{0.0}{0.0}{87.2}{0.0}\costrow{3}{27.2}{1.0}{0.0}{71.8}{0.0}} \\
+\barsep
+$u_{\mathrm{GNFW}}(k,M,z)$ & $0.4652^{+0.0056}_{-0.0043}$ & $10.97^{+0.43}_{-0.10}$ & $0.2560^{+0.0066}_{-0.0035}$ & $0.695^{+0.018}_{-0.018}$ & $50.3^{+1.7}_{-1.7}$ & $0.2994^{+0.0078}_{-0.0061}$ & \costcell{\costrow{0}{4.3}{0.0}{0.0}{95.7}{0.0}\costrow{1}{52.6}{0.0}{0.0}{47.4}{0.0}\costrow{2}{31.6}{0.0}{0.0}{68.4}{0.0}\costrow{3}{63.8}{0.0}{0.0}{36.2}{0.0}} \\
+\barsep
+$u_{\mathrm{B16}}(k,M,z)$ & $8.93^{+0.13}_{-0.11}$ & -- & $1.0800^{+0.0039}_{-0.0028}$ & $9.61^{+0.12}_{-0.09}$ & -- & $1.0884^{+0.0077}_{-0.0060}$ & \costcell{\costrow{0}{0.3}{0.0}{0.0}{99.7}{0.0}\costrow{1}{6.4}{0.0}{0.0}{93.3}{0.0}\costrow{2}{5.4}{0.0}{0.0}{94.5}{0.0}\costrow{3}{9.4}{0.0}{0.0}{90.3}{0.0}} \\
+\midrule
+$P_{m}(k,z)$ & $10.88^{+0.36}_{-0.36}$ & $30.9^{+1.2}_{-0.6}$ & $0.6726^{+0.0046}_{-0.0032}$ & $13.51^{+0.33}_{-0.43}$ & $47.92^{+0.87}_{-0.83}$ & $0.9197^{+0.0091}_{-0.0052}$ & \costcell{\costrow{0}{0.4}{5.7}{2.1}{91.7}{0.0}\costrow{1}{23.3}{16.2}{12.2}{48.3}{0.0}\costrow{2}{12.1}{3.2}{1.9}{82.8}{0.0}\costrow{3}{39.5}{14.0}{9.2}{37.4}{0.0}} \\
+\barsep
+$B_{m}(k,z)$ & $14.89^{+0.31}_{-0.37}$ & -- & $0.6890^{+0.0057}_{-0.0037}$ & $17.08^{+0.33}_{-0.41}$ & -- & $0.996^{+0.011}_{-0.006}$ & \costcell{\costrow{0}{0.4}{4.2}{2.7}{92.8}{0.0}\costrow{1}{22.7}{15.8}{14.7}{46.8}{0.0}\costrow{2}{10.5}{2.6}{1.0}{84.6}{0.0}\costrow{3}{38.6}{13.6}{11.2}{36.5}{0.0}} \\
+\barsep
+$T_{m}(k,k',z)$ & $92.5^{+1.3}_{-1.7}$ & $587.6^{+9.1}_{-6.3}$ & $0.6590^{+0.0029}_{-0.0024}$ & $95.1^{+1.1}_{-1.5}$ & $604.2^{+8.3}_{-6.8}$ & $1.0107^{+0.0077}_{-0.0054}$ & \costcell{\costrow{0}{1.1}{0.7}{1.0}{92.4}{0.0}\costrow{1}{36.4}{15.2}{22.9}{13.3}{0.0}\costrow{2}{3.2}{0.6}{1.3}{90.5}{0.0}\costrow{3}{48.7}{12.9}{18.0}{10.7}{0.0}} \\
+\midrule
+$C_\ell^{gg}$ (lin.\ bias, Limber) & $0.2465^{+0.0032}_{-0.0041}$ & $0.786^{+0.008}_{-0.015}$ & $0.5695^{+0.0062}_{-0.0064}$ & $1.397^{+0.025}_{-0.012}$ & $52.7^{+1.4}_{-1.6}$ & $0.739^{+0.015}_{-0.010}$ & \costcell{\costrow{0}{31.7}{0.0}{0.0}{0.0}{66.4}\costrow{1}{74.5}{0.0}{0.0}{0.0}{23.9}\costrow{2}{91.2}{0.0}{0.0}{0.0}{8.5}\costrow{3}{86.9}{0.0}{0.0}{0.0}{12.3}} \\
+\barsep
+$C_\ell^{gg}$ (lin.\ bias, non-Limber) & $10.57^{+0.26}_{-0.24}$ & $26.95^{+0.23}_{-0.26}$ & $2.459^{+0.012}_{-0.013}$ & $12.06^{+0.26}_{-0.11}$ & $83.0^{+1.7}_{-1.6}$ & $2.690^{+0.022}_{-0.013}$ & \costcell{\costrow{0}{25.2}{0.0}{0.0}{0.0}{74.7}\costrow{1}{41.0}{0.0}{0.0}{0.0}{58.8}\costrow{2}{38.0}{0.0}{0.0}{0.0}{62.0}\costrow{3}{47.2}{0.1}{0.0}{0.0}{52.6}} \\
+\barsep
+$C_\ell^{gg}$ (HOD, Limber) & $36.86^{+0.85}_{-0.78}$ & $73.9^{+2.3}_{-0.9}$ & $1.3402^{+0.0087}_{-0.0055}$ & $38.6^{+1.1}_{-1.0}$ & $124.0^{+1.9}_{-2.3}$ & $1.667^{+0.020}_{-0.014}$ & \costcell{\costrow{0}{0.4}{3.2}{0.7}{93.0}{2.7}\costrow{1}{22.9}{8.8}{4.6}{58.4}{5.3}\costrow{2}{6.5}{1.6}{0.7}{89.3}{1.9}\costrow{3}{37.6}{7.5}{3.9}{46.5}{4.5}} \\
+\barsep
+$C_\ell^{yy}$ (GNFW, Limber) & $7.40^{+0.41}_{-0.58}$ & $48.1^{+1.4}_{-0.6}$ & $0.7158^{+0.0083}_{-0.0056}$ & $9.04^{+0.38}_{-0.29}$ & $96.9^{+1.8}_{-1.8}$ & $1.034^{+0.018}_{-0.009}$ & \costcell{\costrow{0}{2.4}{18.5}{7.0}{60.8}{11.2}\costrow{1}{40.7}{21.1}{14.1}{24.1}{0.0}\costrow{2}{37.5}{9.1}{4.1}{42.1}{7.2}\costrow{3}{62.0}{14.4}{9.0}{14.5}{0.0}} \\
+\barsep
+$T^{yy}(\ell,\ell')$ & $145.9^{+2.1}_{-2.1}$ & $1162^{+17}_{-12}$ & $1.4542^{+0.0066}_{-0.0053}$ & $153.0^{+1.7}_{-1.7}$ & $1227^{+13}_{-13}$ & $2.289^{+0.029}_{-0.015}$ & \costcell{\costrow{0}{15.4}{1.7}{1.8}{11.4}{0.0}\costrow{1}{37.0}{7.3}{10.2}{3.1}{0.1}\costrow{2}{20.1}{1.3}{1.7}{10.3}{0.0}\costrow{3}{47.5}{6.4}{8.4}{2.8}{0.1}} \\
+\midrule
+$\partial(\sum C_\ell^{yy})/\partial\omega_{\rm cdm}$ & -- & -- & -- & $34.4^{+1.1}_{-1.2}$ & -- & $5.20^{+0.09}_{-0.12}$ & \costcell{\costnone{0}\costnone{1}\costrow{2}{49.7}{24.7}{7.8}{15.0}{2.7}\costrow{3}{42.0}{45.8}{4.7}{7.5}{0.0}} \\
+\bottomrule
+\end{tabular}
+\\[4pt]
+{\footnotesize \costkey{cEmu}\,Cosmology (emulator)\quad \costkey{cCosmo}\,Cosmology (non-emulator)\quad \costkey{cHalo}\,Halo model (excl.\ profiles)\quad \costkey{cProf}\,Halo profiles\quad \costkey{cProj}\,Projection\quad \costkey{cOth}\,Other}
+\end{table*}
+
+
+
+We measure the execution time for quantities of varying complexity over 1000 sequential calls across 10 processes using \texttt{pyperf} and display the results in Table \ref{tab:execution_time}. We benchmark two scenarios: astrophysical inference, where halo-model and baryonic parameters are redrawn for a fixed cosmology to isolate sub-component costs, and cosmological inference, where a new cosmology is drawn at each trial and all quantities are recomputed from scratch. We select output grids of size $N_z=N_m=50$ for redshift and mass. For for wavenumbers and multipoles of 3D and angular statistics, we select $N_k=N_\ell=100$, except for trispectra, where we set $N_{k'}=N_{\ell'}=20$ due to its higher-dimensional scaling. We perform all calculations in \texttt{float64} precision and treat the first execution as an outlier that is excluded from the timing statistics. 
+
+
+
+We compare the CPU times to \texttt{CCL} using identical output grid sizes and computing the linear and non-linear matter power spectra via \texttt{BACCOemu} to match HMFast's emulator usage. We set HMFast's precision parameters to agree to within $0.1\%$ with a highly converged reference, including 50 nodes for mass integrals, 100 nodes for line-of-sight integrals, 256 nodes for Fourier and Hankel transforms, and 100 nodes for trispectrum angle averaging. We use identical settings in \texttt{CCL} so that both codes evaluate the same number of nodes. When no direct counterpart exists, we set a relative tolerance of $0.1\%$ for \texttt{CCL}'s adaptive integrals and leave all other settings at their default values. %\BB{not sure i follow here... The idea should be to have a very converged ground truth and then pick the grid sizes such that you are 0.1\% from it}
+
+
+
+\PJ{The final column of Table \ref{tab:execution_time} reveals the approximate distribution of time across different operations, obtained with the \texttt{jax.profiler} module.} Emulated quantities are dominated by a fixed overhead to emulator calls, while halo mass function and bias evaluations are divided between emulator calls, transforms, and interpolation. For halo profiles, analytical Fourier transforms are dominated by the sine and cosine integrals, while Hankel transforms are dominated by computing the underlying real-space profile across radial, mass, and redshift grids. The GNFW profile avoids much of this cost due to its self-similarity, requiring only a single Hankel transform across all masses and redshifts. For three-dimensional statistics, computational costs are driven by both mass integrals and profile evaluations, with their relative shares depending on precision parameters and profile efficiency. For angular statistics, Limber-approximated projections are lightweight, while non-Limber projections are substantially costlier but remain tractable. In the halo model, both Limber-approximated angular power spectra \textcolor{red}{and covariances are dominated by the computation of the 3D statistic.} Finally, gradients scale with the cost of a single forward pass while incurring a moderate computational overhead. %\BB{this is ok but we need numbers... like actual profiling... table 3 doesnt show how the time is spent in each quantities}
+
+
+Fixing the cosmology mainly benefits calculations where cosmology-dependent steps make up a substantial part of the cost, such as the halo mass function, halo bias, and linearly biased angular power spectra. Conversely, quantities dominated by integrals or transforms benefit less. Comparing CPU times to \texttt{CCL}, we find that HMFast consistently shows faster times, with more substantial performance increases in the varying cosmology case. This divergence arises from the way each code handles updates to cosmological parameters. \texttt{CCL} precomputes and interpolates grids for core cosmological functions, allowing it to reuse these tables at a fixed cosmology but requiring them to be recomputed when a new cosmology is defined. In contrast, HMFast bypasses the need for this with JIT compilation, as the cost of repeated evaluations is small. Even at a fixed cosmology, HMFast maintains its speed advantage through vectorised array operations and compiler-level optimisations that eliminate loops and improve memory efficiency. On GPU, where quantities are automatically computed in parallel, all times fall to a few milliseconds or less, and HMFast can achieve tenfold, hundredfold, or greater performance improvements. 
+
+%\BB{I want to understand how the code behaves as i request many observables at once...}
+
+\PJ{Several applications require evaluating several quantities at once, either for several parameter sets or on larger output grids. In these cases, HMFast benefits from JAX's native vectorisation. When batching evaluations across cosmologies with \texttt{vmap}, the cost per evaluation typically reduces with batch size. Similarly, when increasing the size of output grids, such as redshifts, masses, wavenumbers, or multipoles, the cost scales sub-linearly with grid size. These gains are larger on more capable hardware, particularly GPUs, which can parallelise a greater number of operations, with batch sizes primarily limited by the available memory. }
+
+
+% \begin{figure}
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/timing_batched.pdf}
+%     \caption{Average execution time per cosmology on GPU for angular power spectra batched over cosmologies using \texttt{vmap}. We show $C_\ell^{\gamma \gamma}$ with linear bias, which integrates over redshift only, $C_\ell^{\gamma \gamma}$ with the halo model, which integrates over redshift and mass, and $C_\ell^{yy}$ with the halo model, which integrates over redshift and mass and additionally requires a Hankel transform of the electron pressure profile. \textcolor{red}{Talk about number of trials.}}
+%     \label{fig:timing_batched}
+% \end{figure}
+
+
+% Many applications also require evaluating a given quantity for an ensemble of distinct parameter configurations. For instance, ensemble samplers, simulation-based inference, and optimisation may exploit parallelism to substantially increase computational throughput. JAX provides vectorisation via the \texttt{vmap} method, allowing independent calculations to be evaluated as a single batched operation. When executed on a GPU, these calculations can be parallelised across the available hardware, thereby reducing the average execution time per cosmology as the batch size increases. We investigate the scaling of HMFast with batched cosmologies on GPU and present the results in Figure \ref{fig:timing_batched}. Note that the maximum batch size is primarily constrained by the available GPU memory; consequently, GPUs with greater memory capacity can accommodate larger batch sizes and achieve higher computational throughput. We find that the use of \texttt{vmap} can make calculations of angular power spectra several times faster on our hardware, with operations requiring less memory yielding more significant increases. 
+
+
+
+\subsection{Gradients and differentiability} \label{subsec:gradients}
+
+
+
+
+We demonstrate and validate HMFast's differentiability in Figure \ref{fig:gradients} by plotting the galaxy-tSZ cross-correlation $C^{gy}_{\ell}$, which contains three different sets of differentiable parameters. These three sets include cosmological parameters, galaxy clustering parameters via the HOD, and gas pressure parameters via the GNFW profile. We plot the logarithmic sensitivity $\frac{d\ln C_{\ell}^{gy}}{d\ln\theta}$, which shows the fractional change in the spectrum per fractional change in a parameter $\theta$. To demonstrate, we select one parameter for each sector: the amplitude of fluctuations $A_s$ from cosmology, the power law scaling term of satellite galaxies $\alpha_s$ from the HOD, and the outer slope of the electron pressure $\beta$ from the GNFW profile. To demonstrate the dependence at different multipoles, we mark the points at which the two halo terms are equal in value, as well as the region where both halo terms contribute at least 10\% of the total signal. We compare these to the finite difference method with $\Delta\ln\theta=10^{-4}$ and find that the two methods show a relative difference of better than $10^{-8}$ across all parameters and multipoles.   
+
+
+
+
+\begin{figure}
+\centering
+\includegraphics[width=\columnwidth]{figures/clgy_gradients.pdf}
+\caption{A demonstration differentiability in HMFast, using the galaxy-tSZ cross-correlation $C^{gy}_{\ell}$ computed via the halo model. The top panel shows the spectrum and its 1-halo and 2-halo terms. The bottom panel shows the logarithmic sensitivity $\frac{d\ln C_{\ell}^{gy}}{d\ln\theta}$ with respect to one cosmological parameter ($A_s$), one GNFW parameter ($\beta$), and one HOD parameter ($\alpha_s$). In both panels, a solid grey line indicates the crossover multipole, where the contribution of each halo term is equal, while a dotted grey line indicate the boundary over which each halo terms contributes at least 10\% of $C^{gy}_{\ell}$. }
+\label{fig:gradients}
+\end{figure}
+
+
+\section{Applications}\label{sec:applications}
+
+
+
+In this section, we highlight applications for which HMFast's speed and differentiability provide significant computational advantages over traditional libraries. We demonstrate the library's use in inference by replicating two established analyses: the DES Y3 3x2pt analysis and the Planck tSZ power spectrum analysis with a trispectrum covariance. 
+
+
+
+\subsection{DES Y3 3x2pt analysis with gradient-based sampling}\label{subsec:des_y3}
+
+
+%\BB{this example is good, but too old. Find more recent to add}
+\PJ{As a first example application, we reproduce the results from the third-year cosmological analysis of the Dark Energy Survey \citep[DES Y3;][]{desy3_abbott_2022}.} This study is a well-known application of the 3x2pt method, which combines three two-point correlation functions, namely cosmic shear, galaxy-galaxy lensing, and galaxy clustering, into a single data vector. This data vector can be represented as
+\begin{equation}
+    \left\{
+    w^{ij}(\theta),\;
+    \gamma_t^{ij}(\theta),\;
+    \xi_\pm^{ij}(\theta)
+    \right\},
+    \label{eqn:desy3_obs}
+\end{equation}
+\PJ{where $w^{ij}$ is the angular clustering of lens galaxies, $\gamma_t^{ij}$ is the tangential shear of source galaxies around lens galaxies, and $\xi_\pm^{ij}$ are the cosmic shear correlation functions of the source sample. Each correlation function is a bin-averaged, full-sky transform of the corresponding angular power spectrum. These angular power spectra assume a linear galaxy bias, include lens magnification, and are computed with the Limber approximation, except for galaxy clustering, which is computed exactly below $\ell=200$ and includes redshift-space distortions.} The non-linear matter power spectrum is computed using Halofit given a linear matter power spectrum from CAMB. 
+
+
+
+The flat $\Lambda \mathrm{CDM}$ analysis from DES Y3 consisted of 31 different parameters. In addition to cosmological parameters ($\Omega_m, A_s, n_s, \Omega_b, h, \Omega_\nu h^2$), it features 25 nuisance parameters associated with tomographic binning and systematic effects. These include five parameters describing intrinsic alignment via the TATT model, four describing the lens galaxy bias ($b_i$), four describing the lens photo-z shift ($\Delta z_l^i$) and another four for their width ($\sigma_{z,l}^i$), four describing the source photo-z shift ($\Delta z_s^i$), and four describing the shear calibration ($m_i$). %The study used the TATT model for intrinsic alignment, which introduces 5 nuisance parameters. \textcolor{red}{expand and cite TATT} %; however, we instead use the NLA model, which introduces only 2 ($A$ and $\eta$) and brings the total number of parameters in our analysis to 28. \textcolor{red}{expand and cite TATT}
+
+
+
+
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\columnwidth]{figures/desy3_s8_omegam.pdf}
+    \caption{Constraints on $\Omega_m$ and $S_8$ from the DES Y3 cosmic shear (blue), $w+\gamma_t$ (red), and 3x2pt (black) data, with the 68\% and 95\% credible regions. \PJ{Filled contours are obtained by sampling the HMFast likelihood with NUTS, while the dashed contours are obtained by importance-reweighting these samples with the likelihood of the public DES Y3 pipeline.} }
+    \label{fig:desy3}
+\end{figure}    
+
+
+We replicate this study in HMFast, using the public DES Y3 data vector, covariance, and scale cuts. We model non-Limber spectra as described in \ref{subsec:nonlimber}, full-sky correlation functions as shown in Equation \ref{eqn:xi_angular}, and galaxy clustering, including RSD and magnification, as described in Section \ref{subsubsec:tracer_galaxy}. We make the following modifications to the original analysis. First, we compute intrinsic alignment using the NLA model described in Section \ref{subsubsec:tracer_lensing}, which only features 2 nuisance parameters ($A$ and $\eta$) and brings the total number of parameters in our analysis to 28. We obtain the linear matter power spectrum from HMFast's emulators and convert it to the non-linear matter power spectrum via Halofit. We adopt the priors of DES Y3 \citep[see Table 1 of][]{desy3_abbott_2022}, but we restrict the prior to the training range of the emulators for $\omega_b$ and $\omega_{\mathrm{cdm}}$, which cuts both ends of the DES prior on these quantities. The DES prior for $A_s$ also extends beyond the emulator range, but we retain it in full by manually scaling the linear matter power spectrum before passing it to Halofit. 
+
+
+
+We test three cases on this common setup, where we report the constraints on $\Omega_m$ and the amplitude parameter
+\begin{equation}
+    S_8 \equiv \sigma_8\left(\Omega_m/0.3\right)^{0.5}.
+\end{equation}
+Firstly, to demonstrate gradient-based inference, we sample the HMFast likelihood for shear, $w+\gamma_t$, and 3x2pt with NUTS. \PJ{We run 16 chains with a dense mass matrix set from the Hessian at the posterior maximum and re-estimated from the warm-up draws, continuing until all chains reach $\hat{R}\leq 1.01$ and an effective sample size of 1000 in $\Omega_m$, $\sigma_8$, and $S_8$.} Secondly, we run the 3x2pt analysis on the public DES pipeline, built on CosmoSIS, using the PolyChord sampler \citep{polychord_handley_2015}. We run PolyChord with 250 live points, 30 repeats, and a tolerance of 0.1, matching the low-cost settings suggested in \cite{sampling_lemos_2023}. Finally, to isolate differences between the samplers, we also sample the HMFast likelihood for the 3x2pt analysis with PolyChord. 
+
+
+
+
+We show the full constraints using the NUTS sampler in Figure \ref{fig:desy3} and report those from the 3x2pt analysis as follows. HMFast with NUTS gives $S_8 = 0.781 \pm 0.019$ and $\Omega_m = 0.333\pm 0.033$, while HMFast with PolyChord produces $S_8 = 0.780 \pm 0.018$ and $\Omega_m = 0.337\pm 0.031$, and the DES pipeline with PolyChord gives $S_8 = 0.782 \pm 0.018$ and $\Omega_m = 0.334 \pm 0.033$. For all three probes, importance-reweighting the NUTS samples with the DES pipeline likelihood shifts the means by less than $0.1\sigma$ and changes their widths by less than 5\%. 
+
+The time taken to obtain these constraints differs substantially. For the 3x2pt analysis on a single GPU, HMFast takes 37 minutes when sampled with NUTS and 2.6 when sampled with PolyChord, compared to \textcolor{red}{30.6} hours for the public pipeline run on \textcolor{red}{50} CPU cores. A single likelihood evaluation, without computing any gradients, takes $\sim 15\mathrm{\, ms}$ with HMFast compared to $\sim 5 \mathrm{\,s}$ per core with the DES pipeline. NUTS completes sooner despite requiring a gradient at each step, as it requires only $\sim 4\times 10^{4}$ evaluations compared to $\sim 6\times 10^{5}$ for PolyChord. 
+
+
+\subsection{Planck tSZ analysis with trispectrum covariance}\label{subsec:planck_tsz}
+
+
+
+As a second example application, we reproduce the analysis of the thermal SZ power spectrum presented in \cite{tsz_bolliet_2018}, which reinterprets the Compton-$y$ band powers measured by \cite{planck_2015_tsz} by including a trispectrum covariance. 
+
+The relevant data products are the Planck 2015 Compton-$y$ band powers in 18 multipole bins over $10\leq \ell \leq 959.5$, measured on a sky fraction $f_\mathrm{sky}=0.47$. The band powers are modelled as
+\begin{equation}
+    C_\ell^{y^2} = C_\ell^{\mathrm{tSZ}} + A_{\mathrm{CIB}}\hat{C}_\ell^{\mathrm{CIB}} + A_{\mathrm{IR}}\hat{C}_\ell^{\mathrm{IR}} + A_{\mathrm{RS}}\hat{C}_\ell^{\mathrm{RS}} + A_{\mathrm{CN}}\hat{C}_\ell^{\mathrm{CN}},
+    \label{eqn:tsz_foregrounds}
+\end{equation}
+where $\hat{C}_\ell$ are the Planck templates for the clustered cosmic infrared background (CIB), infrared point sources (IR), radio point sources (RS), and correlated noise (CN), and $A$ represents their amplitudes. The correlated noise dominates the highest multipole bin, which fixes its amplitude to $A_{\mathrm{CN}} = 0.903$. Furthermore, $C_\ell^{\mathrm{tSZ}}$ is the 1-halo term of the tSZ power spectrum with the \cite{tinker_2008} mass function at $M_{500c}$ and the \cite{planck_2013_gnfw} pressure profile evaluated at mass $M_{500c}/B$, where $B$ is the hydrostatic mass bias. This analysis covers a mass range of $10^{11} \leq M_{500c} \leq 5\times10^{15} \, M_\odot h^{-1}$ and a redshift range of $0\leq z\leq 6$ in flat $\Lambda \mathrm{CDM}$ with $\Sigma m_\nu = 0.06 \,\mathrm{eV}$.
+
+\begin{figure}
+    \centering
+     \includegraphics[width=\columnwidth]{figures/bolliet2018_corner_cl.pdf}
+    \caption{The top panel shows posterior distributions of four parameters, with the trispectrum either fixed (black) or recomputed at every step (blue). Dashed red lines mark the values published in \cite{tsz_bolliet_2018}. The bottom panel shows the Planck tSZ power spectrum. Black points are the band powers of \cite{tsz_bolliet_2018} and grey points are those of \cite{planck_2015_tsz}, with the high-$\ell$ measurements of SPT and ACT converted to Compton-$y$ units. The solid black line and shaded region show the HMFast posterior median  and $68\%$ credible interval with a fixed trispectrum, and the dashed grey line is the \cite{planck_2015_tsz} best-fitting model.}
+    \label{fig:bolliet_cl}
+\end{figure}
+
+
+
+The band powers follow a Gaussian likelihood with covariance
+\begin{equation}
+    M_{\ell \ell'} = \left(\sigma^{y^2}_{\ell}\right)^2 \delta_{\ell \ell'} + \frac{\ell(\ell+1)\,\ell'(\ell'+1)}{4\pi^2}\,\frac{T_{\ell \ell'}}{4\pi f_{\mathrm{sky}}},
+    \label{eqn:tsz_covariance}
+\end{equation}
+where the first term is the Gaussian variance, with $\sigma^{y^2}_{\ell}$ being the measured errors of \cite{planck_2015_tsz}, and $T_{\ell \ell'}$ is computed from the 1-halo term of the tSZ trispectrum as shown in Equation \ref{eqn:t_1h}. 
+
+
+
+At $\ell \lesssim 10^3$, the original analysis finds that amplitude of the tSZ power spectrum is set by the combination 
+\begin{equation}
+    F \equiv \sigma_8 \left(\frac{\Omega_m}{B}\right)^{0.40} h^{-0.21},
+    \label{eqn:tsz_F}
+\end{equation}
+and the data therefore constrain $F$ rather than the constituent parameters individually. 
+
+
+The original analysis sampled 10 parameters with uniform priors \citep[see Table 2 of][]{tsz_bolliet_2018}. Among these, cosmological parameters account for $A_s, n_s, \omega_b, \omega_{\mathrm{cdm}}, \theta_s, \tau$, while the remaining parameters consist of the hydrostatic mass bias $B$ and three foreground amplitudes $A_\mathrm{CIB}, A_\mathrm{IR}, A_\mathrm{RS}$. 
+
+
+We replicate this study with HMFast using two different methods. The first directly replicates the results of \cite{tsz_bolliet_2018} and recomputes the trispectrum at each evaluation. However, a parameter-dependent covariance can add spurious information on the parameters and bias constraints \citep{fixed_trispectrum_carron_2013}. The second method therefore fixes the covariance, following the iterative approach from \cite{fixed_trispectrum_vanuitert_2018}; we first evaluate the trispectrum at our fiducial cosmology with the mass bias of \cite{tsz_bolliet_2018}, and we update it once at the best fit of the resulting chain. We sample using Cobaya with 4 threads and 8 CPU cores per threads and stop the chains once they reach $\hat{R}=1.01$. We illustrate the results in Figure \ref{fig:bolliet_cl}.
+
+
+With a recomputed trispectrum, we recover $F = 0.459 \pm 0.013$ against the published $F=0.460 \pm 0.012$, and the foreground amplitudes $A_{\mathrm{CIB}} = 0.53 \pm 0.16$, $A_{\mathrm{IR}} = 2.05 \pm 0.19$, and $A_{\mathrm{RS}} = 0.35^{+0.06}_{-0.35}$ all agree with the published values. With a fixed trispectrum, the means remain consistent but some constraints widen, with $F = 0.460 \pm 0.018$, $A_{\mathrm{CIB}} = 0.49 \pm 0.20$, $A_{\mathrm{IR}} = 2.08 \pm 0.20$, and $A_{\mathrm{RS}} = 0.36^{+0.07}_{-0.36}$. A single likelihood evaluation takes approximately 4 milliseconds with the trispectrum and approximately 2 milliseconds without it, and the entire run completes in under 2 minutes for each case.
+
+
+
+\section{Conclusions} \label{sec:conclusions}
+
+
+
+HMFast is a fast, flexible, and natively differentiable library for high-performance cosmology. By leveraging JAX's automatic differentiation and hardware acceleration, neural network emulators for cosmological observables, and integral transforms from \textsc{mcfit} \citep[][]{mcfit}, the library is designed to excel at computationally intensive tasks that require speed and scalability. Its halo model ingredients can be freely interchanged and used to compute 3D and angular power spectra, higher-order statistics, correlation functions, and covariances for observables spanning galaxy clustering, weak lensing, the cosmic infrared background, and the thermal and kinetic SZ effects. We have validated these outputs against established libraries such as CLASS and \texttt{CCL}. On a single GPU, most quantities can be computed in approximately a millisecond. We demonstrate its ability to solve real inference problems by reproducing the DES Y3 3x2pt study and Planck tSZ constraints using a trispectrum covariance. 
+
+
+%\BB{This is a good start patrick, we want to see many more papers cited here from the past 2 years in particular, for instance see arxiv:2607.09571 and refs therein. Please continue the literature review and importantly read the papers}
+
+\PJ{HMFast's speed, combined with the breadth of tracers and observables it supports, allows the library to break computational barriers around which many modern cosmological and astrophysical analyses are shaped. To avoid computational bottlenecks, halo-model analyses must often make simplifying assumptions, such as fixing the cosmology and replacing the halo model with an emulator to marginalise over astrophysical parameters \citep{ksz_qu_2026}, fixing these parameters to separate fits rather than modelling them jointly \citep{ksz_hadzhiyska_2026}, or approximating the 2-halo term \citep{baryonification2_kovac_2025}. These complications are further pronounced in modelling higher-order statistics, which often require emulators to remain tractable \citep[e.g.][]{gomes_2025_des3pt}. Finally, as cosmological analyses grow in dimensionality \citep[e.g.][]{des_y6_2026, chloe3_euclid_2026}, gradient-based sampling algorithms provide a favourable option due to their efficiency in high dimensions. }
+
+
+
+%Other simplifications may include approximating the 2-halo term , or fix these parameters to separate fits rather than constraining them jointly \citep{}. Halo-model analyses are often simplified to reduce cost, such as approximating the 2-halo term \citep{} are often performed at a fixed cosmology \citep[e.g.][]{kusiak_2022, pandey_2022_desy3_tsz}, while joint astrophysical and cosmological inference typically focuses on specific probe combinations \citep[e.g.][]{troster_2022_kids_tsz,pandey_2025_desy3_actdr6}. In studies combining multiple probes, where the model is more expensive, additional approximations are often needed to keep the analysis tractable, such as marginalising over nuisance parameters analytically rather than sampling them \citep[e.g.][]{fang_2023_10x2pt} or evaluating observables on coarser grids \citep[e.g.][]{troster_2022_kids_tsz}. These challenges are further accentuated for higher-order statistics. Projected bispectra, for instance, often rely on emulators to make inference tractable \citep[e.g.][]{gong_2023_i3pcf, heydenreich_2023_3pt, gomes_2025_des3pt}, while halo model analyses of higher-order statistics are often performed at a fixed cosmology \citep[e.g.][]{linke_2022_g3l} or rely on parameters fixed to two-point statistics rather than fitted jointly with them \citep[e.g.][]{farren_2023_bispectrum}. Finally, as cosmological analyses grow in dimensionality, the availability of fast, exact derivatives enables gradient-based sampling algorithms, which scale more favourably with dimension than random-walk methods \citep{beskos_2013_hmc}. }
+
+
+
+HMFast brings automatic differentiation, JIT-compilation, and hardware acceleration to the range of predictions provided by established CPU-bound libraries, with a breadth of tracers, modularity, and observables not seen in existing differentiable codes. Its use of emulators makes it both highly accurate and very fast, making it stand out among eisting libraries, which often preserve differentiability through analytic approximations.  While this manuscript describes the core functionality of HMFast in its first public release, the code's design naturally enables further development. Natural directions include extending cosmological predictions by incorporating differentiable Boltzmann solvers \citep[e.g.][]{disco_dj_i,abcmb_zhou_2026}, analytical models, or additional emulator sets. Similarly, the halo model can be expanded to include additional mass functions, bias, concentration-mass relations, and profiles, while new tracers can also be added alongside those presented here. We expect to maintain and contribute to the code as additional needs arise. As the halo model continues to be developed, for instance through improved treatments of halo clustering and bias \citep[e.g.][]{cheft_ibanez_2026, webhm_brieden_2026}, the galaxy-halo connection \citep{galaxy_bias_yang_2026}, and gas profiles calibrated against simulations \citep{hm_challenges_gkogkou_2025}, such advances can be incorporated into HMFast. As forthcoming surveys deliver increasingly precise measurements of large-scale structure and the CMB, we expect HMFast to serve as a practical, scalable foundation for future cosmological pipelines.  
+
+% \BB{Discussion is currently very poor in my opinion.. you should cite current halo model papers, their limitations, cite recent papers trying to implement higher order functions etc. There are loads of very cool paper you should cite and explain that hmfast could be used there.}
+
+
+
+
+\section*{Acknowledgements}
+
+This work was partially funded by an unrestricted gift from
+Google, the Cambridge Centre for Data-Driven Discovery Accelerate Programme and the Infosys-Cambridge AI Centre. PJ was supported by Harding Distinguished Postgraduate Scholars Programme at University of Cambridge. 
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section*{Data Availability}
+
+HMFast is a public and open-source repository, with source code available on GitHub at \hyperlink{https://github.com/hmfast/hmfast}{https://github.com/hmfast/hmfast}, with documentation available at \hyperlink{https://hmfast.readthedocs.io}{https://hmfast.readthedocs.io}. The emulators used in this work can be obtained from \hyperlink{https://github.com/cosmopower-organization}{https://github.com/cosmopower-organization}. The DES and Planck data used in Section \ref{sec:applications} are publicly available at their respective collaborations.
+
+
+
+
+%%%%%%%%%%%%%%%%%%%% REFERENCES %%%%%%%%%%%%%%%%%%
+
+% The best way to enter references is to use BibTeX:
+
+\bibliographystyle{mnras}
+\bibliography{example} % if your bibtex file is called example.bib
+
+
+% Alternatively you could enter them by hand, like this:
+% This method is tedious and prone to error if you have lots of references
+%\begin{thebibliography}{99}
+%\bibitem[\protect\citeauthoryear{Author}{2012}]{Author2012}
+%Author A.~N., 2013, Journal of Improbable Astronomy, 1, 1
+%\bibitem[\protect\citeauthoryear{Others}{2013}]{Others2013}
+%Others S., 2012, Journal of Interesting Stuff, 17, 198
+%\end{thebibliography}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%% APPENDICES %%%%%%%%%%%%%%%%%%%%%
+
+\appendix
+
+\section{Higher-order bias coefficients} \label{app:higher_order_bias}
+
+We list the auxiliary functions used in \cite{hoffmann_2015} to compute higher-order bias in Equations \ref{eqn:b2_nu}-\ref{eqn:b3_nu} and display them in Table \ref{tab:tinker10_bias}. Here, $a = -\phi$, $b = \beta^2$, $c = \gamma$, and $d = \eta + \frac{1}{2}$ are refactorisations of the \cite{tinker_2010} fitting parameters from Equation \ref{eqn:t10_hmf}  \textcolor{red}{Need to verify these}.
+
+\begin{table}
+\centering
+\small
+\caption{Auxiliary functions for the higher-order bias terms of the \cite{tinker_2010} halo bias model, as formulated in \cite{hoffmann_2015}.}
+\label{tab:tinker10_bias}
+\begin{tabular}{cc}
+\hline
+Quantity & Definition \\
+\hline
+\rule{0pt}{3ex} $\epsilon_1$ & $\frac{c\nu - 2d}{\delta_c}$ \\
+\rule{0pt}{3.5ex}$\epsilon_2$ & $\frac{c\nu(c\nu - 4d - 1) + 2d(2d-1)}{\delta_c^2}$ \\
+\rule{0pt}{4ex}$\epsilon_3$ & $\frac{c\nu\left[(c\nu)^2 - 6(d + \frac{1}{2})c\nu + 12d^2 \right] - 8d^3 + 12d^2 - 4d}{\delta_c^3}$ \\
+\rule{0pt}{3.5ex}$E_1$ & $-\frac{2a}{\delta_c\left[(b\nu)^{-a}+1\right]}$ \\
+\rule{0pt}{3.5ex}$E_2/E_1$ & $\frac{-2a + 2c\nu - 4d + 1}{\delta_c}$ \\
+\rule{0pt}{4ex}$E_3/E_1$ & $\frac{4a_2 + 12a\left(d - \frac{1}{2}\right) + 2(2d - 1)^2 + 4d(d - 1) - 6c\nu(2d + a) + 3(c\nu)^2}{\delta_c^2}$ \rule[-2.5ex]{0pt}{0pt}\\
+\hline
+\end{tabular}
+\end{table}
+
+
+\section{Additional halo profiles} \label{app:extra_profiles}
+
+
+
+While Section \ref{sec:halo_profiles} lists one profile per observable, HMFast is designed such that users can select different profiles in a modular fashion. We describe the additional supported profiles below.
+
+
+
+\subsection{The Maniyar 2021 CIB profile}
+
+We implement the CIB emissivity profile from \cite{maniyar_2021}, which follows the central and satellite structure of Section \ref{subsec:cib_profiles} but differs in its modelling of infrared emission. It links the emission to the star formation rate, which it models from the accretion of baryons onto dark matter halos.
+
+The luminosity of a satellite galaxy in a subhalo of mass $M_{\mathrm{sub}}$, hosted by a halo of mass $M$, is 
+\begin{equation}
+L_{\nu}^{\mathrm{gal}}(M_{\mathrm{sub}}, z) = 4\pi\, S_\nu(z) \min \left[ \mathrm{SFR}(M_{\mathrm{sub}}, z), \, \mathrm{SFR}(M, z) \frac{M_{\mathrm{sub}}}{M} \right],
+\end{equation}
+where $S_\nu(z)$ is the spectral energy distribution (SED) of infrared galaxies and $\mathrm{SFR}(M, z)$ is the star formation rate. The central galaxy is then assigned a galaxy luminosity of $4\pi S_\nu(z)\, \mathrm{SFR}(M(1-f_\mathrm{sub}), z)$, where $f_\mathrm{sub}$ is a free parameter representing the fraction of the halo mass in subhalos, and the central galaxy is present only if $M(1-f_\mathrm{sub})$ is greater than a threshold mass $M_\mathrm{min}$.  
+
+The star formation rate $\mathrm{SFR}(M, z)$ is written as
+\begin{equation}
+    \mathrm{SFR}(M, z) = K^{-1} \, f_b \, \dot{M}(M, z)\,
+\mathrm{SFR}_c(M, z) ,
+\end{equation}
+where $K$ represents the Kennicutt constant equal to $1 \times 10^{-10} \, \mathrm{M_\odot} \,\mathrm{yr}^{-1}\, \mathrm{L}_\odot^{-1}$ for a Chabrier initial mass function and $f_b$ is the baryon fraction. The two functions can then be expressed as follows: 
+\begin{align}
+\mathrm{SFR}_c(M, z) &= \eta_{\max}
+\exp\left[
+-\frac{\left(\ln M - \ln M_{\mathrm{eff}}\right)^2}
+{2 \, \sigma_{\ln M}^2(M, z)}
+\right]\\
+\dot{M}(M, z) &= 46.1 \, (1 + 1.11 z) \, E(z)
+\left(\frac{M}{10^{12} M_{\odot}}\right)^{1.1},
+\end{align}
+where  $E(z)$ is the dimensionless Hubble parameter, $\eta_{\max}$ sets the normalisation of the star formation efficiency, and $M_\mathrm{eff}$ is the characteristic halo mass of maximum efficiency. The width of this distribution can be further parametrised as
+\begin{equation}
+    \sigma_{\ln M}^2(M, z) =
+\left[
+\sigma_{\ln M}^{\star}
+- H\!\left(M - M_{\mathrm{eff}} \right)
+\, \tau \, \max\left[0, z_c - z\right]
+\right]^2,
+\end{equation}
+so that for halos with $M < M_{\mathrm{eff}}$ the width remains $\sigma_{\ln M}^\star$ at all redshifts, while for higher-mass halos the width equals $\sigma_{\ln M}^\star$ for $z\ge z_c$ and then decreases linearly with slope $\tau$ for $z<z_c$.
+
+
+To summarise, we implement the Maniyar model with $M_{\mathrm{min}}$, $f_{\mathrm{sub}}$, $\eta_{\max}$, $M_{\mathrm{eff}}$, $\sigma_{\ln M}^\star$, $\tau$, and $z_c$ as differentiable free parameters.
+
+
+
+\subsection{The Battaglia 2012 Electron Pressure profile}
+
+We also implement the pressure profile of \cite{battaglia_2012}, a generalised NFW profile whose parameters scale with mass and redshift,
+\begin{equation}
+P_{\mathrm{e}}(r\,|\,M,z) = P_{\Delta}\,P_0
+\left(\frac{x}{x_c}\right)^{\gamma}
+\left[1+\left(\frac{x}{x_c}\right)^{\alpha}\right]^{-\beta},
+\end{equation}
+where $x = r/r_\Delta$ and
+\begin{equation}
+P_{\Delta} = 0.518\,\frac{G M_{\Delta}\, \Delta\,\rho_{\mathrm{crit}}(z)\, f_b}{2\, r_{\Delta}}
+\end{equation}
+is the pressure normalisation. The numerical prefactor $2(X_H+1)/(5X_H+3) \approx 0.518$, where $X_H=0.76$ is the primordial hydrogen mass fraction, converts the thermal pressure of \cite{battaglia_2012} to electron pressure. The values $\alpha=1$ and $\gamma=-0.3$ are fixed, while the remaining parameters scale as
+\begin{equation}
+X(M,z) = A_X \left(\frac{M_{\Delta}}{10^{14}M_\odot}\right)^{\alpha_m^X} (1+z)^{\alpha_z^X},
+\qquad X\in\{P_0,\, x_c,\, \beta\},
+\end{equation}
+which are calibrated for several feedback models and overdensities. 
+
+
+\section{Accuracy of the non-Limber projection} \label{app:n5k_nonlimber}
+
+We test HMFast's implementation of $\texttt{SwiftC}_\ell$ against the N5K challenge \citep{n5k_leonard_2023}, which compares 120 galaxy clustering, galaxy-galaxy lensing, and cosmic shear angular power spectra on 10 lens and 5 source bins. The challenge defines an accuracy metric
+\begin{equation}
+    \Delta \chi^2 \equiv \sum_{b} N_b \, \mathrm{Tr}\left[\left(\Delta C_{b} \bar{C}_{b}^{-1}\right)^2\right]
+\end{equation}
+where $\bar{C}_{b}$ is a $15\times 15$ reference matrix containing all auto- and cross-power spectra in bandpower $b$, $\Delta C_{b} $ is the error between an algorithm's prediction and the reference solution, and $N_b$ is the number of modes in the bandpower. The challenge requires that $\Delta \chi^2 \leq 0.2$ for an algorithm to be deemed successful. 
+
+For the linear bias approach, we compare our implementation of $\texttt{SwiftC}_\ell$ directly to the N5K benchmark by feeding N5K's cosmology, power spectra, and redshift distributions into HMFast. The benchmark computes the unequal-time power spectrum as $P(k,z_1,z_2)=\sqrt{P_\mathrm{NL}(k,z_1)P_\mathrm{NL}(k,z_2)}$, which $\texttt{SwiftC}_\ell$ reproduces exactly as shown in Section \ref{subsec:nonlimber}. We obtain strong agreement, with $\Delta \chi^2=0.014$.
+
+Because no N5K reference exists for halo model power spectra, we define our own reference by projecting $P(k,z_1,z_2)=\sqrt{P^\mathrm{hm}_{ab}(k,z_1)P^\mathrm{hm}_{ab}(k,z_2)}$ where $P^\mathrm{hm}_{ab}=P^{1h}_{ab}+P^{2h}_{ab}$ is the halo model power spectrum at our fiducial configuration for tracers $a$ and $b$. We find that treating only the 2-halo term in non-Limber agrees with this reference within $\Delta \chi^2 = 0.038$, showing that assuming the Limber approximation for the 1-halo term does not significantly bias results. 
+
+
+We show the spectrum most affected by the Limber approximation in the linear bias case for galaxy clustering, galaxy-galaxy lensing, and cosmic shear in Figure \ref{fig:n5k_nonlimber}.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\columnwidth]{figures/n5k_nonlimber.pdf}
+    \caption{Numerical error in units of the N5K statistical uncertainty for the galaxy clustering, galaxy-galaxy lensing, and cosmic shear spectra most affected by the Limber approximation. Lines show the Limber approximation and points show HMFast's non-Limber treatment below $\ell = 200$. Dark grey represents the linear bias approach compared to the N5K benchmark, while blue represents the halo model compared to the same spectrum with both terms treated as non-Limber. }
+    \label{fig:n5k_nonlimber}
+\end{figure}
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+% Don't change these lines
+\bsp	% typesetting comment
+\label{lastpage}
+\end{document}
+
+% End of mnras_template.tex
+
+
+
