@@ -1,0 +1,1586 @@
+{
+ "H": {
+  "row": "H",
+  "wall_ms": 0.30586999491788447,
+  "traced_wall_ms": 42.17305990168825,
+  "compile_s": 0.1973936349968426,
+  "op_ms": 0.0246024976,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 530,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.0142
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.3",
+    0.0042
+   ],
+   [
+    "EMU",
+    "copy-done.1",
+    0.0012
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.4",
+    0.0008
+   ],
+   [
+    "EMU",
+    "add_multiply_fusion.4",
+    0.0007
+   ],
+   [
+    "EMU",
+    "add_multiply_fusion.3",
+    0.0007
+   ],
+   [
+    "EMU",
+    "gather_fusion",
+    0.0006
+   ],
+   [
+    "EMU",
+    "gather_fusion.1",
+    0.0006
+   ]
+  ],
+  "shares": {
+   "EMU": 100.00000000000001,
+   "COSMO": 0.0,
+   "HMF": 0.0,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{100.0}{0.0}{0.0}{0.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "P_lin": {
+  "row": "P_lin",
+  "wall_ms": 0.29920999077148736,
+  "traced_wall_ms": 45.252582800458185,
+  "compile_s": 0.8607693370140623,
+  "op_ms": 0.0188560791,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 700,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "convolution_add_fusion.3",
+    0.0039
+   ],
+   [
+    "EMU",
+    "fusion.4",
+    0.0038
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.2",
+    0.0032
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.1",
+    0.003
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.4",
+    0.0012
+   ],
+   [
+    "EMU",
+    "neg.11",
+    0.0006
+   ],
+   [
+    "EMU",
+    "broadcast_subtract_fusion",
+    0.0006
+   ],
+   [
+    "EMU",
+    "stack.1",
+    0.0006
+   ]
+  ],
+  "shares": {
+   "EMU": 100.0,
+   "COSMO": 0.0,
+   "HMF": 0.0,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{100.0}{0.0}{0.0}{0.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "sigma": {
+  "row": "sigma",
+  "wall_ms": 0.3475399862509221,
+  "traced_wall_ms": 51.00075769878458,
+  "compile_s": 1.8342987319920212,
+  "op_ms": 0.044408796,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 1380,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "fusion.16",
+    0.004
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.7",
+    0.0039
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.6",
+    0.0032
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.5",
+    0.003
+   ],
+   [
+    "EMU",
+    "gather_fusion",
+    0.0017
+   ],
+   [
+    "EMU",
+    "gather_fusion.1",
+    0.0016
+   ],
+   [
+    "COSMO",
+    "gather_fusion.2",
+    0.0016
+   ],
+   [
+    "COSMO",
+    "concatenate.8",
+    0.0015
+   ]
+  ],
+  "shares": {
+   "EMU": 47.83549209485437,
+   "COSMO": 52.16450790514563,
+   "HMF": 0.0,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{47.8}{52.2}{0.0}{0.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "dndlnM": {
+  "row": "dndlnM",
+  "wall_ms": 0.35949997254647315,
+  "traced_wall_ms": 56.62643050018232,
+  "compile_s": 1.4188296030042693,
+  "op_ms": 0.0543601347,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 2370,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "fusion.19",
+    0.004
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.7",
+    0.0039
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.6",
+    0.0032
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.5",
+    0.003
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.002
+   ],
+   [
+    "COSMO",
+    "gather_fusion.4",
+    0.0019
+   ],
+   [
+    "EMU",
+    "slice-done.4",
+    0.0017
+   ],
+   [
+    "EMU",
+    "gather_fusion.2",
+    0.0017
+   ]
+  ],
+  "shares": {
+   "EMU": 52.89664854344079,
+   "COSMO": 36.48858011383846,
+   "HMF": 10.614771342720754,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{52.9}{36.5}{10.6}{0.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "b1": {
+  "row": "b1",
+  "wall_ms": 0.3605399979278445,
+  "traced_wall_ms": 55.2508394990582,
+  "compile_s": 1.2469715879997239,
+  "op_ms": 0.052625474400000004,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 2180,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "fusion.16",
+    0.004
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.7",
+    0.004
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.6",
+    0.0032
+   ],
+   [
+    "EMU",
+    "convolution_add_fusion.5",
+    0.003
+   ],
+   [
+    "EMU",
+    "slice-done.4",
+    0.0022
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.002
+   ],
+   [
+    "COSMO",
+    "gather_fusion.4",
+    0.0019
+   ],
+   [
+    "EMU",
+    "gather_fusion.2",
+    0.0017
+   ]
+  ],
+  "shares": {
+   "EMU": 54.4805275902653,
+   "COSMO": 44.21712177477301,
+   "HMF": 1.3023506349616867,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{54.5}{44.2}{1.3}{0.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "u_NFW": {
+  "row": "u_NFW",
+  "wall_ms": 0.36460001138038933,
+  "traced_wall_ms": 51.21361470082775,
+  "compile_s": 1.853175682015717,
+  "op_ms": 0.0753111002,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 660,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.58",
+    0.0373
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.0141
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.3",
+    0.0043
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion.1",
+    0.004
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion",
+    0.0039
+   ],
+   [
+    "EMU",
+    "copy-done.1",
+    0.0028
+   ],
+   [
+    "EMU",
+    "copy-done",
+    0.0017
+   ],
+   [
+    "PROF",
+    "fusion.101",
+    0.0016
+   ]
+  ],
+  "shares": {
+   "EMU": 36.75944333103767,
+   "COSMO": 0.015592522176432099,
+   "HMF": 0.0,
+   "PROF": 63.2249641467859,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{36.8}{0.0}{0.0}{63.2}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "u_GNFW": {
+  "row": "u_GNFW",
+  "wall_ms": 0.49491997924633324,
+  "traced_wall_ms": 54.63954260048922,
+  "compile_s": 0.8412991779914591,
+  "op_ms": 0.13897258119999997,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 2280,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.34",
+    0.032
+   ],
+   [
+    "PROF",
+    "compare_select_fusion.7",
+    0.0243
+   ],
+   [
+    "PROF",
+    "reshape.401",
+    0.0198
+   ],
+   [
+    "PROF",
+    "multiply_reduce_fusion.9",
+    0.0161
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.1",
+    0.0142
+   ],
+   [
+    "PROF",
+    "dynamic_update_slice.8",
+    0.0069
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.4",
+    0.0042
+   ],
+   [
+    "PROF",
+    "fusion.33",
+    0.0037
+   ]
+  ],
+  "shares": {
+   "EMU": 17.444060037362252,
+   "COSMO": 0.0,
+   "HMF": 0.0,
+   "PROF": 82.55593996263774,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{17.4}{0.0}{0.0}{82.6}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "u_B16": {
+  "row": "u_B16",
+  "wall_ms": 1.0123300016857684,
+  "traced_wall_ms": 63.97781239938922,
+  "compile_s": 5.636615673021879,
+  "op_ms": 0.6905607743000005,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 5000,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.50",
+    0.5483
+   ],
+   [
+    "PROF",
+    "dynamic_update_slice.7",
+    0.0225
+   ],
+   [
+    "PROF",
+    "fusion.15",
+    0.0156
+   ],
+   [
+    "PROF",
+    "select_bitcast_fusion",
+    0.0155
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.0142
+   ],
+   [
+    "PROF",
+    "abs_reduce_fusion",
+    0.0128
+   ],
+   [
+    "PROF",
+    "multiply_reduce_fusion.4",
+    0.0124
+   ],
+   [
+    "PROF",
+    "compare_select_fusion.7",
+    0.0087
+   ]
+  ],
+  "shares": {
+   "EMU": 3.6588935167382246,
+   "COSMO": 0.0017886477859273902,
+   "HMF": 0.0,
+   "PROF": 96.33931783547584,
+   "MASS": 0.0,
+   "PROJ": 0.0,
+   "OTHER": 0.0
+  },
+  "costrow": "{3.7}{0.0}{0.0}{96.3}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "P_mm": {
+  "row": "P_mm",
+  "wall_ms": 0.49664999824017286,
+  "traced_wall_ms": 67.16542820213363,
+  "compile_s": 5.482169875991531,
+  "op_ms": 0.17179243680000003,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 3310,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "multiply_multiply_fusion",
+    0.0372
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.0142
+   ],
+   [
+    "PROF",
+    "copy.169",
+    0.0068
+   ],
+   [
+    "PROF",
+    "copy.172",
+    0.0068
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion.1",
+    0.0063
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion",
+    0.0063
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.3",
+    0.0047
+   ],
+   [
+    "EMU",
+    "add_bitcast_fusion.1",
+    0.0041
+   ]
+  ],
+  "shares": {
+   "EMU": 31.473907470645997,
+   "COSMO": 21.476160177500894,
+   "HMF": 3.6046708547532513,
+   "PROF": 42.1138267479305,
+   "MASS": 1.324335484366329,
+   "PROJ": 0.0,
+   "OTHER": 0.007099264803024202
+  },
+  "costrow": "{31.5}{21.5}{4.9}{42.1}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "B_mm": {
+  "row": "B_mm",
+  "wall_ms": 0.5198399885557592,
+  "traced_wall_ms": 70.44336620019749,
+  "compile_s": 5.930863434012281,
+  "op_ms": 0.1953960578,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 4060,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "multiply_multiply_fusion",
+    0.0368
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion",
+    0.0142
+   ],
+   [
+    "PROF",
+    "copy.237",
+    0.0068
+   ],
+   [
+    "PROF",
+    "copy.234",
+    0.0068
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion",
+    0.0063
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion.1",
+    0.0063
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.3",
+    0.0043
+   ],
+   [
+    "EMU",
+    "add_bitcast_fusion",
+    0.0041
+   ]
+  ],
+  "shares": {
+   "EMU": 29.777299683064534,
+   "COSMO": 30.532593375586515,
+   "HMF": 1.5918313987601853,
+   "PROF": 36.51932434227442,
+   "MASS": 1.282153707811397,
+   "PROJ": 0.0,
+   "OTHER": 0.29679749250294246
+  },
+  "costrow": "{29.8}{30.5}{2.9}{36.5}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "T_mm": {
+  "row": "T_mm",
+  "wall_ms": 1.2672900047618896,
+  "traced_wall_ms": 80.90041989926249,
+  "compile_s": 3.923957587016048,
+  "op_ms": 0.9180532825999999,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 5930,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "OTHER",
+    "multiply_reduce_fusion.4",
+    0.1241
+   ],
+   [
+    "EMU",
+    "gather_fusion.21",
+    0.05
+   ],
+   [
+    "EMU",
+    "gather_fusion.22",
+    0.0499
+   ],
+   [
+    "OTHER",
+    "gather_fusion.9",
+    0.0332
+   ],
+   [
+    "OTHER",
+    "gather_fusion.8",
+    0.0254
+   ],
+   [
+    "OTHER",
+    "gather_fusion.7",
+    0.0254
+   ],
+   [
+    "OTHER",
+    "gather_fusion.1",
+    0.0254
+   ],
+   [
+    "OTHER",
+    "gather_fusion.11",
+    0.0253
+   ]
+  ],
+  "shares": {
+   "EMU": 17.226112862656628,
+   "COSMO": 4.027073831193772,
+   "HMF": 0.6460147262045204,
+   "PROF": 2.256171792266734,
+   "MASS": 1.6700208681329975,
+   "PROJ": 0.0,
+   "OTHER": 74.17460591954536
+  },
+  "costrow": "{17.2}{4.0}{2.3}{2.3}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "Cl_gg_linbias": {
+  "row": "Cl_gg_linbias",
+  "wall_ms": 0.4658499965444207,
+  "traced_wall_ms": 64.93228230101522,
+  "compile_s": 1.831721831986215,
+  "op_ms": 0.1389606029,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0",
+    "/device:TPU:0 SparseCore 0",
+    "/device:TPU:0 SparseCore 1"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "SC Overlay",
+    "Sparse Core Modules",
+    "Sparse Core Ops",
+    "SparseCore Offload Type",
+    "TC Overlay",
+    "TEC 0",
+    "TEC 1",
+    "TEC 10",
+    "TEC 11",
+    "TEC 12",
+    "TEC 13",
+    "TEC 14",
+    "TEC 15",
+    "TEC 2",
+    "TEC 3",
+    "TEC 4",
+    "TEC 5",
+    "TEC 6"
+   ],
+   "events_matched": 3150,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "EMU",
+    "scatter_custom_fusion",
+    0.0259
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.1",
+    0.0177
+   ],
+   [
+    "PROJ",
+    "gather_fusion.1",
+    0.0102
+   ],
+   [
+    "PROJ",
+    "gather_fusion",
+    0.0102
+   ],
+   [
+    "PROJ",
+    "fusion.21",
+    0.0051
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.6",
+    0.0049
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.7",
+    0.0041
+   ],
+   [
+    "PROJ",
+    "convolution_add_fusion.1",
+    0.0039
+   ]
+  ],
+  "shares": {
+   "EMU": 51.817211639343,
+   "COSMO": 0.0,
+   "HMF": 0.0,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 48.15320371641824,
+   "OTHER": 0.02958464423875927
+  },
+  "costrow": "{51.8}{0.0}{0.0}{0.0}{48.2}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "Cl_gg_linbias_nonlimber": {
+  "row": "Cl_gg_linbias_nonlimber",
+  "wall_ms": 0.8641399908810854,
+  "traced_wall_ms": 97.36020549898967,
+  "compile_s": 6.433033811015775,
+  "op_ms": 0.4888680123,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0",
+    "/device:TPU:0 SparseCore 0",
+    "/device:TPU:0 SparseCore 1"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "SC Overlay",
+    "Scalar Unit",
+    "Sparse Core Modules",
+    "Sparse Core Ops",
+    "SparseCore Offload Type",
+    "TC Overlay",
+    "TEC 0",
+    "TEC 1",
+    "TEC 10",
+    "TEC 11",
+    "TEC 12",
+    "TEC 13",
+    "TEC 14",
+    "TEC 15",
+    "TEC 2",
+    "TEC 3",
+    "TEC 4",
+    "TEC 5"
+   ],
+   "events_matched": 7680,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROJ",
+    "gather_fusion.3",
+    0.0536
+   ],
+   [
+    "EMU",
+    "scatter_custom_fusion.1",
+    0.0259
+   ],
+   [
+    "PROJ",
+    "gather_fusion",
+    0.0216
+   ],
+   [
+    "EMU",
+    "gather_offload_async_done",
+    0.0214
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.1",
+    0.0204
+   ],
+   [
+    "EMU",
+    "gather_offload_async_done.1",
+    0.0197
+   ],
+   [
+    "PROJ",
+    "gather_fusion.1",
+    0.0171
+   ],
+   [
+    "PROJ",
+    "gather_fusion.2",
+    0.0169
+   ]
+  ],
+  "shares": {
+   "EMU": 34.92877324835352,
+   "COSMO": 0.11343546438863618,
+   "HMF": 0.0,
+   "PROF": 0.0,
+   "MASS": 0.0,
+   "PROJ": 64.94929707226417,
+   "OTHER": 0.008494214993661185
+  },
+  "costrow": "{34.9}{0.1}{0.0}{0.0}{64.9}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "Cl_gg_hod": {
+  "row": "Cl_gg_hod",
+  "wall_ms": 0.6920599844306707,
+  "traced_wall_ms": 85.39200270024594,
+  "compile_s": 9.286232476995792,
+  "op_ms": 0.30602067720000004,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0",
+    "/device:TPU:0 SparseCore 0",
+    "/device:TPU:0 SparseCore 1"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "SC Overlay",
+    "Sparse Core Modules",
+    "Sparse Core Ops",
+    "SparseCore Offload Type",
+    "TC Overlay",
+    "TEC 0",
+    "TEC 1",
+    "TEC 10",
+    "TEC 11",
+    "TEC 12",
+    "TEC 13",
+    "TEC 14",
+    "TEC 15",
+    "TEC 2",
+    "TEC 3",
+    "TEC 4",
+    "TEC 5",
+    "TEC 6"
+   ],
+   "events_matched": 4620,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.359",
+    0.0686
+   ],
+   [
+    "EMU",
+    "scatter_custom_fusion",
+    0.0259
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.14",
+    0.0204
+   ],
+   [
+    "PROJ",
+    "gather_fusion",
+    0.0103
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion",
+    0.007
+   ],
+   [
+    "PROF",
+    "iota_reduce_fusion.1",
+    0.0069
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.18",
+    0.0066
+   ],
+   [
+    "OTHER",
+    "fusion.543",
+    0.0051
+   ]
+  ],
+  "shares": {
+   "EMU": 36.2561458967976,
+   "COSMO": 17.714660458897903,
+   "HMF": 1.6461428835763652,
+   "PROF": 27.880884416263882,
+   "MASS": 0.0,
+   "PROJ": 7.589936409695653,
+   "OTHER": 8.912229934768604
+  },
+  "costrow": "{36.3}{17.7}{1.6}{27.9}{7.6}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "Cl_yy": {
+  "row": "Cl_yy",
+  "wall_ms": 0.7583500118926167,
+  "traced_wall_ms": 89.72046359849628,
+  "compile_s": 2.8079681360104587,
+  "op_ms": 0.3852788886,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0",
+    "/device:TPU:0 SparseCore 0",
+    "/device:TPU:0 SparseCore 1"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "SC Overlay",
+    "Sparse Core Modules",
+    "Sparse Core Ops",
+    "SparseCore Offload Type",
+    "TC Overlay",
+    "TEC 0",
+    "TEC 1",
+    "TEC 10",
+    "TEC 11",
+    "TEC 12",
+    "TEC 13",
+    "TEC 14",
+    "TEC 15",
+    "TEC 2",
+    "TEC 3",
+    "TEC 4",
+    "TEC 5",
+    "TEC 6"
+   ],
+   "events_matched": 6600,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.394",
+    0.064
+   ],
+   [
+    "PROF",
+    "compare_select_fusion.49",
+    0.0501
+   ],
+   [
+    "PROF",
+    "reshape.1933",
+    0.0397
+   ],
+   [
+    "PROF",
+    "multiply_reduce_fusion.18",
+    0.0321
+   ],
+   [
+    "EMU",
+    "scatter_custom_fusion",
+    0.0261
+   ],
+   [
+    "EMU",
+    "multiply_reduce_fusion.2",
+    0.0181
+   ],
+   [
+    "PROF",
+    "dynamic_update_slice.18",
+    0.0139
+   ],
+   [
+    "PROF",
+    "fusion.393",
+    0.0075
+   ]
+  ],
+  "shares": {
+   "EMU": 24.928095917477687,
+   "COSMO": 13.065848814847316,
+   "HMF": 1.829695762883801,
+   "PROF": 56.98404947589438,
+   "MASS": 0.0,
+   "PROJ": 0.044354311917001316,
+   "OTHER": 3.1479557169798174
+  },
+  "costrow": "{24.9}{13.1}{1.8}{57.0}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "Cov_cNG_yy": {
+  "row": "Cov_cNG_yy",
+  "wall_ms": 4.424799000844359,
+  "traced_wall_ms": 243.06987070012838,
+  "compile_s": 4.5079823420092,
+  "op_ms": 3.9804659867999983,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "TC Overlay",
+    "XLA Modules",
+    "XLA Ops",
+    "_counters_",
+    "counters_0"
+   ],
+   "events_matched": 61940,
+   "events_unmatched": 0,
+   "sample_args": [
+    "core_type",
+    "device_duration_ps",
+    "device_offset_ps",
+    "queue_id",
+    "replica_id",
+    "run_id"
+   ]
+  },
+  "top": [
+   [
+    "OTHER",
+    "fusion.778",
+    0.6075
+   ],
+   [
+    "OTHER",
+    "fusion.769",
+    0.5788
+   ],
+   [
+    "OTHER",
+    "fusion.773",
+    0.5765
+   ],
+   [
+    "OTHER",
+    "fusion.776",
+    0.5734
+   ],
+   [
+    "OTHER",
+    "fusion.770",
+    0.11
+   ],
+   [
+    "OTHER",
+    "slice_reduce_fusion.20",
+    0.084
+   ],
+   [
+    "OTHER",
+    "add_exponential_fusion.3",
+    0.0818
+   ],
+   [
+    "OTHER",
+    "copy.348",
+    0.0812
+   ]
+  ],
+  "shares": {
+   "EMU": 2.571404007456046,
+   "COSMO": 1.3123216747292021,
+   "HMF": 0.179194828536501,
+   "PROF": 2.3680449553540215,
+   "MASS": 0.0,
+   "PROJ": 0.9749298757655647,
+   "OTHER": 92.59410465815866
+  },
+  "costrow": "{2.6}{1.3}{0.2}{2.4}{1.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ },
+ "dClyy_dtheta": {
+  "row": "dClyy_dtheta",
+  "wall_ms": 2.0832199952565134,
+  "traced_wall_ms": 165.13290170114487,
+  "compile_s": 7.935139162000269,
+  "op_ms": 1.6258703783,
+  "module": "jit__lambda",
+  "layout": {
+   "device_processes": [
+    "/device:TPU:0",
+    "/device:TPU:0 SparseCore 0",
+    "/device:TPU:0 SparseCore 1"
+   ],
+   "ops_lines": [
+    "XLA Ops"
+   ],
+   "device_threads": [
+    "Async XLA Ops",
+    "Pallas Primitives",
+    "SC Overlay",
+    "Scalar Unit",
+    "Sparse Core Modules",
+    "Sparse Core Ops",
+    "Sparse Core Steps",
+    "SparseCore Offload Type",
+    "Steps",
+    "TC Overlay",
+    "TEC 0",
+    "TEC 1",
+    "TEC 10",
+    "TEC 11",
+    "TEC 12",
+    "TEC 13",
+    "TEC 14",
+    "TEC 15",
+    "TEC 2",
+    "TEC 3"
+   ],
+   "events_matched": 16000,
+   "events_unmatched": 0,
+   "sample_args": [
+    "device_duration_ps",
+    "device_offset_ps"
+   ]
+  },
+  "top": [
+   [
+    "PROF",
+    "fusion.1135",
+    0.1788
+   ],
+   [
+    "HMF",
+    "scatter_offload_async_done.3",
+    0.1329
+   ],
+   [
+    "EMU",
+    "scatter_offload_async_done",
+    0.076
+   ],
+   [
+    "PROF",
+    "fusion.1130",
+    0.0646
+   ],
+   [
+    "PROF",
+    "fusion.1132",
+    0.052
+   ],
+   [
+    "PROF",
+    "convert_dynamic-update-slice_fusion.4",
+    0.0502
+   ],
+   [
+    "PROF",
+    "dynamic-slice_bitcast_fusion.2",
+    0.0475
+   ],
+   [
+    "PROF",
+    "reshape.3929",
+    0.0406
+   ]
+  ],
+  "shares": {
+   "EMU": 30.32693107525323,
+   "COSMO": 8.612734377165816,
+   "HMF": 9.525817203333203,
+   "PROF": 48.381657018838624,
+   "MASS": 0.0,
+   "PROJ": 0.039755733828907534,
+   "OTHER": 3.113104591580221
+  },
+  "costrow": "{30.3}{8.6}{9.5}{48.4}{0.0}",
+  "patched_functions": 117,
+  "ede_v3": "registered at runtime (ede:v2 definition, v3 files)"
+ }
+}
