@@ -12,7 +12,7 @@ import numpy as np
 
 from hmfast.precision import real_dtype
 from hmfast.tracers.cmb_lensing import CMBLensingTracer
-from hmfast.utils import Const, gauss_legendre_nodes_weights
+from hmfast.utils import Const, _interp_uniform_axis0, gauss_legendre_nodes_weights
 
 
 # ------------------------------------------------------------------
@@ -183,9 +183,10 @@ def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integ
     log_ka, log_kf = jnp.log(k_anchors), jnp.log(k_fine)
 
     # Every kernel() term of every tracer gets its own row, tagged by tracer, der_bessel and der_angles.
+    D_kz_shared = D_kz(tracers[0], k_anchors, z_nodes) if mass_integral is None else None
     term_tracer_idx, term_der_bessel, term_der_angles, f_chi_list = [], [], [], []
     for t_idx, t in enumerate(tracers):
-        D_kz_t = D_kz(t, k_anchors, z_nodes)
+        D_kz_t = D_kz_shared if D_kz_shared is not None else D_kz(t, k_anchors, z_nodes)
         bias_t = getattr(t, "bias", None) if mass_integral is None else None
         b = 1.0 if bias_t is None else jnp.interp(z_nodes, *bias_t) if isinstance(bias_t, tuple) else bias_t
         for weight, der_bessel, der_angles in t.kernel(cosmology, z_nodes):
@@ -200,9 +201,14 @@ def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integ
     f_chi_stack = jnp.stack(f_chi_list)  # (n_terms, n_interp, n_tot)
     c_n_stack, eta_n = _fftlog_biased_coeffs(f_chi_stack, chi_nodes[0], chi_nodes[-1], n_tot, bias, window=window)
 
-    interp_col = lambda col: jnp.interp(log_kf, log_ka, col)
-    interp_batched = jax.vmap(jax.vmap(interp_col, in_axes=1, out_axes=1))
-    c_stack = interp_batched(jnp.real(c_n_stack)) + 1j * interp_batched(jnp.imag(c_n_stack))
+    # log_ka is uniform, so arithmetic indexing avoids nested binary-search loops on TPU.
+    lka0, lka1 = log_ka[0], log_ka[-1]
+    dlka = (lka1 - lka0) / (n_interp - 1)
+    c_re = jnp.moveaxis(jnp.real(c_n_stack), 1, 0)  # (n_interp, n_terms, n_tot)
+    c_im = jnp.moveaxis(jnp.imag(c_n_stack), 1, 0)
+    c_re_i = _interp_uniform_axis0(log_kf, lka0, dlka, c_re, extrap=False, x_last=lka1, left=c_re[0], right=c_re[-1])
+    c_im_i = _interp_uniform_axis0(log_kf, lka0, dlka, c_im, extrap=False, x_last=lka1, left=c_im[0], right=c_im[-1])
+    c_stack = jnp.moveaxis(c_re_i + 1j * c_im_i, 0, 1)  # (n_terms, n_k, n_tot)
 
     p = bias + 1j * eta_n
     kp = k_fine[:, None] ** (-1.0 - bias) * jnp.exp(-1j * eta_n[None, :] * log_kf[:, None])

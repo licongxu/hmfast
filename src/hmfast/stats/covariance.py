@@ -335,13 +335,14 @@ def cov_cng(tk, halo_model, l1, l2, tracer1, tracer2=None, tracer3=None, tracer4
         -1, 0,
     )  # (Nz, N_l1, N_l2)
     volume = jnp.atleast_1d(hm.cosmology.comoving_volume_element(z))
-    # chi**8 and the four kernels sit many decades apart. Form the product in
-    # log space so float32 does not flush it to zero before the line-of-sight sum.
+    # chi**8 and the four kernels sit many decades apart. Form the product (and
+    # 1/(4 pi f_sky)) in log space so float32 does not flush intermediate values
+    # to zero before the line-of-sight sum.
     signs, logs = _log_product(
         (T, kernels12[:, :, None], kernels34[:, None, :], volume[:, None, None]),
-        extra_log=-8.0 * jnp.log(chi)[:, None, None],
+        extra_log=-8.0 * jnp.log(chi)[:, None, None] - jnp.log(4.0 * jnp.pi * f_sky),
     )
-    cov = _sum_from_logs(signs, logs, z_gl_w[:, None, None]) / (4.0 * jnp.pi * f_sky)
+    cov = _sum_from_logs(signs, logs, z_gl_w[:, None, None])
 
     return jnp.squeeze(cov)
 

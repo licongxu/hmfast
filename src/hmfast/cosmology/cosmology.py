@@ -815,7 +815,21 @@ class Cosmology:
         return jnp.squeeze(self._call("pk_linear" if linear else "pk_nonlinear", jnp.atleast_1d(k), jnp.atleast_1d(z)))
 
     def _pk_2d_k(self, k_2d, z, *, linear=True):
-        """Evaluate P(k, z) for per-redshift wavenumbers ``k_2d`` of shape ``(N_l, N_z)``."""
+        """Evaluate P(k, z) for per-redshift wavenumbers ``k_2d`` of shape ``(N_l, N_z)``.
+
+        Calls the power-spectrum function directly. ``pk`` is jitted, and a
+        ``vmap`` of that jit is a separate program per redshift, which on a TPU
+        is a long sequence of small launches instead of one spectrum.
+        """
+        name = "pk_linear" if linear else "pk_nonlinear"
+        fn = getattr(self._functions, name)
+        z = jnp.atleast_1d(z)
+        # Opt in with ``fn.supports_k_2d = True`` when ``fn(k_2d, z, params)``
+        # accepts ``k_2d`` of shape (N_ell, N_z) and returns that same shape.
+        # The default is one redshift at a time, because a power spectrum written
+        # for a shared k grid would silently broadcast a per-redshift k.
+        if getattr(fn, "supports_k_2d", False):
+            return fn(k_2d, z, self.params)
         return jax.vmap(
             lambda ki, zi: jnp.atleast_1d(self.pk(ki, jnp.atleast_1d(zi), linear=linear)).flatten(),
             in_axes=(1, 0), out_axes=1,

@@ -254,6 +254,26 @@ def _gather_along0(values, index):
     return gathered.reshape(index.shape)
 
 
+def _cubic_interp_shared(x, x0, dx, fp, left, right):
+    """Cubic interpolation of every trailing column of ``fp`` at the same coordinates ``x``."""
+    n = fp.shape[0]
+    t = (x - x0) / dx
+    extra = (1,) * (fp.ndim - 1)
+    i = jnp.clip(jnp.floor(t).astype(jnp.int32), 1, n - 3)
+    d = (t - i).reshape(t.shape + extra)
+
+    p0, p1, p2, p3 = fp[i - 1], fp[i], fp[i + 1], fp[i + 2]
+    f = p1 + 0.5 * d * (p2 - p0 + d * (2 * p0 - 5 * p1 + 4 * p2 - p3 + d * (3 * (p1 - p2) + p3 - p0)))
+    j = jnp.clip(jnp.floor(t).astype(jnp.int32), 0, n - 2)
+    dj = (t - j).reshape(t.shape + extra)
+    linear = fp[j] + dj * (fp[j + 1] - fp[j])
+    t_b = t.reshape(t.shape + extra)
+    end = jnp.broadcast_to((t_b < 1) | (t_b > n - 2), f.shape)
+    f = jax.lax.select(end, linear, f)
+    f = jax.lax.select(jnp.broadcast_to(t_b > n - 1, f.shape), jnp.broadcast_to(right, f.shape), f)
+    return jax.lax.select(jnp.broadcast_to(t_b < 0, f.shape), jnp.broadcast_to(left, f.shape), f)
+
+
 def _cubic_interp_uniform(x, x0, dx, fp, left, right):
     """
     Cubic convolution interpolation (Keys 1981, a = -1/2) of data on a uniform grid, along its first axis.
@@ -293,6 +313,9 @@ def _cubic_interp_uniform(x, x0, dx, fp, left, right):
     f = jax.lax.select((t < 1) | (t > n - 2), linear, f)
     f = jax.lax.select(t > n - 1, jnp.broadcast_to(right, f.shape), f)
     return jax.lax.select(t < 0, jnp.broadcast_to(left, f.shape), f)
+
+
+cubic_interp_uniform = _cubic_interp_uniform
 
 
 def gauss_legendre_nodes_weights(a, b, n):

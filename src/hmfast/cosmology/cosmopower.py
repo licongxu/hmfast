@@ -345,6 +345,8 @@ _SETS = {s.name: s for s in (
     _EmulatorSet("mnu-3states:v1", "mnu-3states", "v1", free=("m_ncdm",), deg_ncdm=3.0, N_ur=0.00641),
     _EmulatorSet("ede:v2", "ede", "v2", free=_EDE, deg_ncdm=3.0, N_ur=0.00641, bounds=_EDE_BOUNDS, z_max_pk=20.0,
                  v2=True),
+    _EmulatorSet("ede:v3", "ede", "v3", free=_EDE, deg_ncdm=3.0, N_ur=0.00641, bounds=_EDE_BOUNDS, z_max_pk=20.0,
+                 v2=True),
 )}
 
 
