@@ -89,7 +89,18 @@ In `b18_tsz_batched.py`, `cov_cng(tk_calc, halo_model, ell, ell, tracer, n_z=50,
 - Simulating TPU FTZ on CPU float64 reproduced the observed TPU vs. CPU-f64 $\chi^2$ discrepancies (`+3.44, +0.81, -1.43, -1.52, -1.79` across test draws) to within `~0.003`.
 - **Fix:** Inside `trispectrum()`, scale `P0` by `TRISP_P0_SCALE = 1e2` (multiplying $T \propto P_0^4$ by $10^8$, lifting minimum raw entries to `~3.5 × 10^-31`, 7 orders of magnitude above float32 underflow) and divide `PREF` by `1e8`. CPU float32 vs. float64 check confirmed `n_subnormal = 0`, `n_zeros = 0`, and $|\Delta\chi^2| < 0.001$.
 
-### 3.2 Posterior Comparison: Old (Biased) vs. Corrected vs. GPU Float64 & B18
+### 3.2 Cobaya 4-Chain MCMC Run Statistics (Wall Time, Steps, Acceptance Rate, Convergence)
+
+Fixing the scale-sensitive covariance PD check eliminated all false rejections, raising acceptance rate and cutting total convergence wall time by **2.3×–2.6×** (from 5.3–6.3 min down to **2.4 min**):
+
+| Run | Total Wall Time | Batched Steps (Total Points) | ms / Batched Step | Acceptance Rate | Saved Samples (4 chains) | Final $R-1$ (Means / Bounds) | Cov Rejections |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Old `b18_batched` *(recomputed $T$, FTZ bug)* | `318.8 s` (5.31 min) | `197,434` (789,736) | `1.615 ms` | `0.164` | `129,087` [32589, 31900, 32320, 32278] | `0.0098` / `0.0832` | >50% |
+| **Corrected `b18_batched_v2`** *(recomputed $T$)* | **`141.4 s` (2.36 min)** | **`110,017`** (440,068) | **`1.285 ms`** *(1.097 post-`1cde4c9`)* | **`0.179`** | **`79,310`** [19741, 19700, 19873, 19996] | **`0.0099` / `0.0983`** | **0** |
+| Old `b18_fixedT` *(fixed $T$, 5 FTZ zeros)* | `376.6 s` (6.28 min) | `261,164` (1,044,656) | `1.442 ms` | `0.156` | `162,194` [40619, 40000, 40359, 41216] | `0.0093` / `0.0894` | >50% |
+| **Corrected `b18_fixedT_v2`** *(fixed $T$, 0 zeros)* | **`145.3 s` (2.42 min)** | **`132,519`** (530,076) | **`1.097 ms`** | **`0.169`** | **`90,150`** [22300, 22536, 22671, 22643] | **`0.0084` / `0.0845`** | **0** |
+
+### 3.3 Posterior Comparison: Old (Biased) vs. Corrected vs. GPU Float64 & B18
 
 All chains use 4 chains, first 1/3 discarded as burn-in, stopping at $R-1 < 0.01$ (bounds $R-1 < 0.2$). Original directories `b18_batched/` and `b18_fixedT/` were left untouched; corrected runs are in `b18_batched_v2/` and `b18_fixedT_v2/`.
 
