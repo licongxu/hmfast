@@ -217,8 +217,10 @@ def _nonlimber_cl(cosmology, tracer1, tracer2, l, z_range, *, linear, mass_integ
     Delta_per_tracer = [0.0] * len(tracers)
     for term_idx, (t_idx, der_bessel, der_angles) in enumerate(zip(term_tracer_idx, term_der_bessel, term_der_angles)):
         A_table = _hankel_A_table(l_arr, p, der_bessel) * _f_ell(l_arr, der_angles)[:, None]
-        Delta_per_tracer[t_idx] = Delta_per_tracer[t_idx] + jnp.real(
-            jnp.einsum('en,kn->ke', A_table, c_stack[term_idx] * kp)
+        B = c_stack[term_idx] * kp
+        # Explicit real/imag matmul lowers directly to MXU dots instead of a 3D complex broadcast.
+        Delta_per_tracer[t_idx] = Delta_per_tracer[t_idx] + (
+            B.real @ A_table.real.T - B.imag @ A_table.imag.T
         )
     Delta1, Delta2 = Delta_per_tracer[0], Delta_per_tracer[-1]  # Delta2 is Delta1 when n_tracers == 1
 
